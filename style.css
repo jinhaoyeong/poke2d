@@ -654,6 +654,19 @@ main {
     font-size: 12px;
 }
 
+/* game clock, added by scene/daycycle.js */
+.wx-time {
+    padding-left: 8px;
+    border-left: 2px solid currentColor;
+    opacity: 0.85;
+}
+
+@media (max-width: 480px) {
+    .weather-display.overlay:has(.wx-time) .wx-label {
+        display: none;
+    }
+}
+
 /* Area name that slides in when you arrive somewhere new */
 .location-banner {
     position: absolute;
@@ -1969,7 +1982,7 @@ main {
     margin-top: 10px;
 }
 
-.dialogue-choices[hidden] { display: none; }
+.dialogue-choices[hidden] { display: none !important; }
 
 .dialogue-choices button {
     min-height: 36px;
@@ -3215,7 +3228,7 @@ body.chat-off .ai-chat-section { display: none; }
 @media (max-width: 600px) { .tcard-awards { grid-template-columns: repeat(6, 34px); } }
 
 /* Questions with many answers (rescue helpers, quiz) stay inside the scene */
-.dialogue-choices.many { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.dialogue-choices.many:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
 /* Tapping through lines quickly must not select (highlight) the text */
 .dialogue-box, .battle-toast, .visual-section { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 /* Only portrait phones keep the name tag inside the box, so only there may the box scroll

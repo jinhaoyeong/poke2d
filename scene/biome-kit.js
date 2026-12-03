@@ -235,7 +235,8 @@
             g.fillRect(0, 0, B.LW, bottom + 1);
             g.globalCompositeOperation = 'source-over';
         }
-        return { c, p: o.p || 0, y: 0 };
+        // top(x): the ridge's surface row at x (scenery.js stands buildings on it)
+        return { c, p: o.p || 0, y: 0, top, solid: x => !o.island || shape(x) >= o.island };
     };
 
     // Objects standing on the ground at one depth (drawn after the ground).

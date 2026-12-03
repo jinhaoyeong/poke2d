@@ -7,7 +7,12 @@
     const canvas = document.getElementById('game-canvas');
     const ctx = canvas.getContext('2d');
     const art = document.createElement('canvas');
-    const g = art.getContext('2d');
+    // `g` is where the scene draws; while the day/night cycle is grading the world it
+    // points at `world` instead of the screen-sized art canvas.
+    let g = art.getContext('2d');
+    const artG = g;
+    const world = document.createElement('canvas');
+    const worldG = world.getContext('2d');
     const tmp = document.createElement('canvas');
     const tg = tmp.getContext('2d');
     const dark = document.createElement('canvas');
@@ -324,6 +329,7 @@
         B.farY = Math.round(H + B.GH * (def.farGy || (id === 'coast' ? 0.44 : 0.3)));
         B.nearY = VH + Math.round(VH * 0.03);
         S.B = B;
+        if (SK.Journey && S.L && S.biomeId !== id) SK.Journey.pos[S.biomeId] = Math.round(S.camX);
         S.biomeId = id;
         S.L = def.build(B);
         S.L.props = (S.L.props || []).sort((a, b) => a.gy - b.gy);
@@ -388,6 +394,7 @@
         S.VH = Math.ceil(devH / S.PIX);
         S.VW = Math.ceil(devW / S.PIX);
         art.width = S.VW; art.height = S.VH;
+        world.width = S.VW; world.height = S.VH;
         setBiome(S.biomeId, { keepAmbient: false });
     }
     function queueResize() {
@@ -434,11 +441,12 @@
     // ---------------------------------------------------------------- update
     function update(dt) {
         S.t += dt; S.dt = dt;
-        const target = S.walking ? S.VH * 0.42 : 0;
+        const target = S.walking ? S.VH * 0.5 : 0;
         S.walkV += (target - S.walkV) * Math.min(1, dt * 5);
         if (S.walkV < 0.3 && !S.walking) S.walkV = 0;
         S.camDX = S.walkV * dt;
         S.camX += S.camDX;
+        if (SK.DayCycle) SK.DayCycle.tick(S, dt);
         S.wind = Math.sin(S.t * 0.35) * 0.25 + Math.sin(S.t * 1.1) * 0.08 + S.gust;
         S.rustle = Math.max(0, S.rustle - dt * 0.9);
         S.shake = Math.max(0, S.shake - dt * 14);
@@ -528,8 +536,16 @@
 
     function render() {
         const L = S.L, def = S.biome.def, VW = S.VW;
+        const DC = SK.DayCycle && SK.DayCycle.active(S) ? SK.DayCycle : null;
+        g = artG;
         g.imageSmoothingEnabled = false;
         g.drawImage(L.sky, 0, 0);
+        if (DC) {
+            DC.sky(g, S);
+            g = worldG;
+            g.clearRect(0, 0, VW, S.VH);
+            g.imageSmoothingEnabled = false;
+        }
         for (const item of L.back) {
             if (item.fn) item.fn(g, S, L);
             else SK.drawWrapped(g, item.c, S.camX * item.p, item.y, VW);
@@ -552,10 +568,12 @@
         // depth-sorted props and characters
         const items = [];
         for (const pr of L.props) items.push({ y: S.B.H + pr.gy, pr });
+        if (def.depthItems) for (const d of def.depthItems(S, L)) items.push({ y: d.y, d });
         for (const k of activeKeys()) items.push({ y: S.actors[k].y + S.actors[k].oy, A: S.actors[k] });
         items.sort((a, b) => a.y - b.y);
         for (const it of items) {
             if (it.pr) SK.drawWrapped(g, it.pr.c, S.camX * it.pr.p, it.pr.y, VW);
+            else if (it.d) it.d.draw(g);
             else drawActor(it.A);
         }
         // spotlight (evolution): dim the world, redraw the star on top
@@ -574,6 +592,12 @@
         FX.drawParticles(g, S);
         if (def.front) def.front(g, S, L);
         for (const p of S.ambient) SK.AMBIENT[p.type].draw(g, p, S);
+        if (DC) {
+            DC.grade(worldG, S, world);
+            g = artG;
+            g.drawImage(world, 0, 0);
+        }
+        if (SK.DayCycle) SK.DayCycle.after(g, S);
         drawLighting();
         if (S.flash) {
             g.fillStyle = SK.rgba(S.flash.color, clamp(S.flash.a, 0, 1));
@@ -817,7 +841,7 @@
             if (S.npcOn) { S.npcOn = false; S.actors.npc.hidden = true; }
             await tweenCover('iris', 0, 1, 0.55, c);
             setBiome(id);
-            S.camX = Math.floor(Math.random() * 2000);
+            S.camX = SK.Journey ? SK.Journey.startX(id) : Math.floor(Math.random() * 2000);
             await SK.wait(150);
             showBanner();
             // arrive: walk in from the left edge instead of popping into place
@@ -914,9 +938,11 @@
                 if (opts.aura) { S.shake = 6; S.flash = { color: opts.aura, a: 0.5, decay: 2 }; }
                 await enter;
             }
+            if (mon.shiny) await BF.shiny(S, W);
             if (lead()) {
                 A.hidden = false;
                 await BF.releaseAlly(S, A);
+                if (lead().shiny) await BF.shiny(S, A);
             }
             S.intro = false;
             return true;
@@ -966,10 +992,15 @@
         // Opposing trainer sends out their next Pokemon
         sendNextFoe: busy(async mon => {
             const W = S.actors.wild;
-            W.url = mon.sprites.front; W.hidden = false; W.alpha = 1; W.sink = 0;
+            // a Pokemon still standing there (U-turn, Roar) goes back to its ball first
+            if (!W.hidden && W.url) await BF.recall(S, W, { x: S.VW + 6, y: W.y - 50 });
+            W.hidden = true;
+            W.url = mon.sprites.front; W.alpha = 1; W.sink = 0; W.urlOverride = null;
             S.hp.wild = mon.hp;
             await spriteReady(W.url);
+            W.hidden = false;
             await BF.foeRelease(S, W, { x: S.VW + 10, y: W.y - 50 });
+            if (mon.shiny) await BF.shiny(S, W);
         }),
 
         // Your Pokemon returns to its ball (call before changing the lead)
@@ -984,6 +1015,7 @@
             await spriteReady(lead() && lead().sprites && (lead().sprites.back || lead().sprites.front));
             A.hidden = false; A.alpha = 1; A.sink = 0;
             await BF.releaseAlly(S, A);
+            if (lead() && lead().shiny) await BF.shiny(S, A);
         }),
 
         // Evolution cut-scene on the partner spot (exploration)

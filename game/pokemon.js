@@ -17,6 +17,8 @@ window.Mon = (function () {
         Calm: ['spd', 'atk'], Gentle: ['spd', 'def'], Sassy: ['spd', 'spe'], Careful: ['spd', 'spa'], Quirky: [null, null]
     };
 
+    // Shiny odds for a Pokemon met in the wild (much better than the main games' 1/4096)
+    const SHINY_ODDS = 1 / 300;
     const species = id => PD.species[id];
     const move = key => (key === 'struggle' ? STRUGGLE : PD.moves[key]);
     const STRUGGLE = { name: 'Struggle', type: null, power: 50, acc: null, pp: 1, pri: 0, cls: 'physical', cat: 'damage', ail: 'none', ailCh: 0, crit: 0, drain: 0, heal: 0, flinch: 0, minH: null, maxH: null, statCh: 0, stats: [], target: 'selected-pokemon' };
@@ -108,7 +110,7 @@ window.Mon = (function () {
             ivs: STATS.map(iv),
             evs: [0, 0, 0, 0, 0, 0],
             gender: sp.gender < 0 ? null : (Math.random() * 8 < sp.gender ? 'F' : 'M'),
-            shiny: opts.shiny != null ? opts.shiny : Math.random() < 1 / 4096,
+            shiny: opts.shiny != null ? opts.shiny : Math.random() < SHINY_ODDS,
             friendship: sp.happy != null ? sp.happy : 70,
             moves: (opts.moves || movesAt(id, level)).map(slot),
             status: null,
@@ -123,7 +125,7 @@ window.Mon = (function () {
     function expGain(foe, recipient, { trainer, share }) {
         const b = species(foe.id).exp || 50;
         const L = foe.level, Lp = recipient.level;
-        const base = (b * L) / (5 * (share ? 2 : 1));
+        const base = (b * L) / (5 * (share ? 3 : 1)); // the bench gets a third (Exp. Share)
         const scale = Math.pow((2 * L + 10) / (L + Lp + 10), 2.5);
         return Math.floor(base * scale * (trainer ? 1.5 : 1)) + 1;
     }
@@ -168,6 +170,7 @@ window.Mon = (function () {
     const genderSymbol = mon => (mon.gender === 'F' ? '♀' : mon.gender === 'M' ? '♂' : '');
 
     return {
+        SHINY_ODDS,
         STATS, STAT_LABEL, API_STAT, NATURES, STRUGGLE, species, move, expAt, spriteUrl, calcStats, refresh, sync,
         movesAt, newMovesAt, evolutionMoves, slot, create, expGain, gainEVs, addFriendship,
         levelEvolution, itemEvolution, tradeEvolution, evolve, migrate, genderSymbol

@@ -80,12 +80,12 @@ const Quests = (() => {
         const c = Math.min(gameState.story.chapter, 7);
         const stones = Object.keys(GD.ITEMS).filter(k => GD.ITEMS[k].stone);
         const opts = [
-            { money: 250 + c * 150 + (kind === 'deliver' ? 150 : 0) },
-            { item: c >= 2 ? 'greatballs' : 'pokeballs', qty: c >= 2 ? 2 : 3 },
-            { item: c >= 4 ? 'hyperpotions' : c >= 2 ? 'superpotions' : 'potions', qty: 2 },
-            c >= 1 ? { item: 'fullheals', qty: 2 } : null,
-            c >= 3 ? { item: 'revives', qty: 1 } : null,
-            c >= 4 ? { item: 'ultraballs', qty: 2 } : null,
+            { money: 150 + c * 100 + (kind === 'deliver' ? 100 : 0) },
+            { item: c >= 2 ? 'greatballs' : 'pokeballs', qty: 2 },
+            { item: c >= 4 ? 'hyperpotions' : c >= 2 ? 'superpotions' : 'potions', qty: 1 },
+            c >= 1 ? { item: 'fullheals', qty: 1 } : null,
+            c >= 4 && Math.random() < 0.3 ? { item: 'revives', qty: 1 } : null,
+            c >= 4 ? { item: 'ultraballs', qty: 1 } : null,
             c >= 3 && Math.random() < 0.35 ? { item: pickOne(stones), qty: 1 } : null
         ].filter(Boolean);
         return pickOne(opts);

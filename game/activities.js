@@ -61,7 +61,7 @@ function giveMoney(amount, text) {
 function smallGift(verb) {
     const c = Math.min(gameState.story.chapter, 7);
     const opts = [
-        ['pokeballs', 2], ['potions', 2],
+        ['pokeballs', 1], ['potions', 1],
         c >= 2 ? ['greatballs', 1] : null, c >= 2 ? ['superpotions', 1] : null, c >= 1 ? ['fullheals', 1] : null,
         c >= 4 ? ['ultraballs', 1] : null, c >= 3 && Math.random() < 0.25 ? [pickOne(Object.keys(GD.ITEMS).filter(k => GD.ITEMS[k].stone)), 1] : null
     ].filter(Boolean);
@@ -219,14 +219,13 @@ async function actQuiz() {
     gameState.player.exp += 10 + score * 10;
     if (score === 3) {
         await Dialogue.show([[Q, 'Three out of three! A perfect score! The Professor will be thrilled.'], ['PARTNER', '{cry} ({partner} looks very proud of you.)']]);
-        giveItem(c >= 2 ? 'greatballs' : 'pokeballs', c >= 2 ? 2 : 3);
-        giveMoney(100 * (c + 1), `Quinn also gave you $${100 * (c + 1)} for research help!`);
+        giveItem(c >= 2 ? 'greatballs' : 'pokeballs', c >= 2 ? 1 : 2);
+        giveMoney(60 * (c + 1), `Quinn also gave you $${60 * (c + 1)} for research help!`);
     } else if (score === 2) {
         await Dialogue.show([[Q, "Two out of three. You pass! Here's your prize."]]);
-        giveItem(c >= 2 ? 'superpotions' : 'potions', c >= 2 ? 1 : 2);
+        giveItem(c >= 2 ? 'superpotions' : 'potions', 1);
     } else {
-        await Dialogue.show([[Q, `${score} out of 3... Keep studying, okay? Here's a Potion for the road. Try again next time!`]]);
-        giveItem('potions', 1);
+        await Dialogue.show([[Q, `${score} out of 3... Keep studying, okay? Try again next time!`]]);
     }
     await Scene.npcLeave();
     actDone('quiz', score >= 2);
@@ -330,11 +329,11 @@ async function actRescue(loc) {
     Scene.emote('npc', '!!', 1);
     await Dialogue.show([['SYS', `${nm} is free!`], ['PARTNER', '{cry} ({partner} sighs with relief.)']]);
     actDone('rescue');
-    if (Math.random() < 0.5) {
+    if (Math.random() < 0.25) { // only now and then does a rescued Pokemon want to join
         const c = await Dialogue.ask(`${nm} looks up at you with shining eyes. It wants to come with you!`, ['Welcome it aboard!', 'Let it go home']);
         if (c === 0) {
             await Scene.npcVanish();
-            welcomeMon(M.create(enc.id, enc.level, { owned: true }));
+            welcomeMon(M.create(enc.id, enc.level, { owned: true, shiny: enc.shiny }));
             await Dialogue.show([['PARTNER', '{cry} ({partner} welcomes the newcomer!)']]);
             return;
         }
@@ -421,7 +420,7 @@ async function landCatch(loc) {
     const c = Math.min(gameState.story.chapter, 7);
     const finds = [
         () => Dialogue.show([['SYS', 'You fished up... an old boot.'], ['PARTNER', '{cry} ({partner} thinks this is the funniest thing ever.)']]),
-        async () => { await Dialogue.show([['SYS', 'You fished up a soggy coin pouch!']]); giveMoney(60 + c * 40); },
+        async () => { await Dialogue.show([['SYS', 'You fished up a soggy coin pouch!']]); giveMoney(40 + c * 25); },
         async () => { await Dialogue.show([['SYS', 'Something shiny is caught on the hook!']]); giveItem(c >= 2 && Math.random() < 0.5 ? 'greatballs' : 'pokeballs', 1, 'fished up'); },
         async () => { await Dialogue.show([['SYS', 'A glittering blue stone is tangled in the line!']]); giveItem('water-stone', 1, 'fished up'); }
     ];
@@ -466,15 +465,15 @@ async function actDig(loc) {
         } else {
             const roll = Math.random();
             if (roll < 0.3) giveItem(pickOne(Object.keys(GD.ITEMS).filter(k => GD.ITEMS[k].stone)), 1, 'dug up');
-            else if (roll < 0.6) giveMoney(250 + c * 120, `You dug up a Nugget! A collector paid $${250 + c * 120} for it.`);
-            else giveItem(c >= 4 ? 'ultraballs' : c >= 3 ? 'revives' : 'greatballs', c >= 4 ? 2 : 1, 'dug up');
+            else if (roll < 0.6) giveMoney(150 + c * 80, `You dug up a Nugget! A collector paid $${150 + c * 80} for it.`);
+            else giveItem(c >= 4 ? 'ultraballs' : c >= 2 ? 'greatballs' : 'pokeballs', 1, 'dug up');
         }
         haptic([30, 30, 60]);
         await Dialogue.show([['PARTNER', '{cry} ({partner} is covered in dirt and very pleased with itself.)']]);
         actDone('dig');
     } else if (pick === order[1]) {
         if (Math.random() < 0.5) giveItem(Math.random() < 0.5 ? 'pokeballs' : 'potions', 1, 'dug up');
-        else giveMoney(30 + c * 20, `You dug up a few old coins worth $${30 + c * 20}.`);
+        else giveMoney(20 + c * 15, `You dug up a few old coins worth $${20 + c * 15}.`);
         actDone('dig');
     } else {
         const diggers = areaPool(loc).filter(([pid, r]) => r !== 'r' && M.species(pid).types.some(t => t === 'ground' || t === 'rock')).map(([pid]) => pid);
@@ -514,7 +513,7 @@ async function actForage(loc) {
     const c = Math.min(gameState.story.chapter, 7);
     const pick = await Dialogue.ask('What do you do?', ['Pick some for later', 'Share them with your team', 'Leave them for wild Pokemon'], { auto: Math.floor(Math.random() * 3) });
     if (pick === 0) {
-        giveItem(c >= 3 ? 'superpotions' : 'potions', 2, 'packed berries worth');
+        giveItem(c >= 3 ? 'superpotions' : 'potions', 1, 'packed berries worth');
         await Dialogue.show([['PARTNER', '{cry} ({partner} sneaks one for itself when you are not looking.)']]);
     } else if (pick === 1) {
         gameState.team.forEach(m => {

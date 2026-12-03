@@ -380,7 +380,7 @@
 
         // ------------------------------------------------------------ CANYON
         canyon: {
-            name: 'Sunset Canyon', weather: '🌅 Dusk', badge: ['#ffe0c2', '#d2602e', '#5c230c'],
+            name: 'Sunset Canyon', weather: '🌵 Hot Wind', badge: ['#ffe0c2', '#d2602e', '#5c230c'],
             horizon: 0.55,
             light: { tint: '#ff9a52', tintA: 0.15, vignette: 0.32 },
             ambient: [['dust', 22]],

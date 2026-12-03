@@ -26,13 +26,13 @@ const BLACKOUT_BASE = [8, 16, 24, 36, 48, 64, 80, 100, 120];
 function freshState() {
     return {
         version: SAVE_VERSION,
-        player: { name: 'Ash', char: 'red', level: 1, exp: 0, expToNextLevel: 100, money: 3000, sprite: GD.SPRITE('red') },
+        player: { name: 'Ash', char: 'red', level: 1, exp: 0, expToNextLevel: 100, money: 500, sprite: GD.SPRITE('red') },
         team: [],
         box: [],
         inventory: Object.fromEntries(Object.keys(GD.ITEMS).map(k => [k, 0])),
         location: 'meadow',
         unlocked: ['meadow'],
-        story: { chapter: 0, progress: {}, introSeen: {}, bossReady: false, complete: false, shards: 0, lens: false, starter: null, partnerUid: null, bonds: {}, rod: false, fossils: [], objV: 2 },
+        story: { chapter: 0, progress: {}, introSeen: {}, bossReady: false, complete: false, shards: 0, lens: false, starter: null, partnerUid: null, bonds: {}, rod: false, fossils: [], objV: 2, careCh: -1 },
         stats: { battles: 0, wins: 0, caught: 0, areas: ['meadow'], evolutions: 0, trainers: 0, playSec: 0, started: Date.now(), acts: {}, rescued: 0, quests: 0 },
         dex: { seen: [], caught: [] },
         // this save's own world: wild Pokemon per area, boss teams, side requests
@@ -59,6 +59,90 @@ function ensureWorld() {
     return gameState.world;
 }
 const areaPool = id => (gameState.world && gameState.world.pools[id]) || GD.AREAS[id].pool;
+
+// ---------------------------------------------------------------- time of day
+// Like the Gold/Silver games, some Pokemon keep their own hours. Pokedex lore: Oddish
+// wanders at night sowing seeds, Venonat is drawn to lights at night, Meowth is
+// nocturnal, Zubat and Gastly avoid daylight, Clefairy gather under the moon.
+// Bugs and birds are busiest in the morning and roost after dark.
+const NOCTURNAL = { 19: 1.6, 20: 1.6, 35: 2.5, 36: 2, 39: 1.5, 40: 1.5, 41: 2.5, 42: 2.5, 43: 3, 44: 2, 45: 1.5, 46: 1.4, 47: 1.4, 48: 3, 49: 2.5, 52: 3, 53: 2.5, 92: 3, 93: 3, 94: 3, 96: 2.5, 97: 2 };
+const DIURNAL = { 10: 0.15, 11: 0.15, 12: 0.25, 13: 0.15, 14: 0.15, 15: 0.25, 16: 0.3, 17: 0.3, 18: 0.4, 21: 0.3, 22: 0.4, 25: 0.6, 26: 0.6, 58: 0.5, 69: 0.4, 70: 0.4, 77: 0.5, 78: 0.5, 84: 0.4, 85: 0.4, 123: 0.5, 127: 0.5 };
+const MORNING = { 10: 1.8, 11: 1.5, 12: 1.3, 13: 1.8, 14: 1.5, 15: 1.3, 16: 1.4, 17: 1.2, 21: 1.3, 69: 1.3 };
+// who comes out after dark even if they don't live here in the daytime
+const NIGHT_VISITORS = {
+    meadow: [[43, 'u'], [92, 'r']], forest: [[48, 'c'], [41, 'u'], [92, 'u']], coast: [[41, 'u'], [92, 'r']],
+    canyon: [[41, 'c'], [92, 'u']], marsh: [[92, 'u'], [43, 'u']], snow: [[41, 'u'], [35, 'r']]
+};
+const timePhase = area => (SK.DayCycle ? SK.DayCycle.phaseAt(area) : 'day');
+function timeMul(id, phase) {
+    if (phase === 'night') return NOCTURNAL[id] || DIURNAL[id] || 1;
+    if (phase === 'evening') return 1 + ((NOCTURNAL[id] || DIURNAL[id] || 1) - 1) * 0.5;
+    if (phase === 'morning') return MORNING[id] || (NOCTURNAL[id] ? 0.5 : 1);
+    if (phase === 'day') return NOCTURNAL[id] ? 0.5 : 1;
+    return 1; // the cave keeps no hours
+}
+// the area's wild Pokemon right now: [id, rarity, weight multiplier, nightOnly]
+function timedPool(areaId) {
+    const ph = timePhase(areaId);
+    const pool = areaPool(areaId).map(([id, r]) => [id, r, timeMul(id, ph), false]);
+    if (ph === 'night' && areaId !== 'night') {
+        for (const [id, r] of NIGHT_VISITORS[areaId] || []) if (!pool.some(p => p[0] === id)) pool.push([id, r, 1, true]);
+    }
+    return pool;
+}
+
+// ---------------------------------------------------------------- Pokemon in the scenery
+// Only Pokemon that really fit a spot are shown in the background (scene/scenery.js):
+// fish and water Pokemon swim in the open sea, ghosts float about after dark, Koffing
+// and Magnemite hover, crabs and diggers pop out of sand or dirt, and the rest peek
+// out of the grass only where their kind lives. Birds and bats are left out (a still
+// picture hanging in the sky looks wrong).
+const SWIMMERS = [129, 130, 118, 119, 72, 73, 116, 117, 120, 121, 90, 91, 86, 87, 131, 138, 139, 140, 141, 147, 148];
+const AMPHIBIANS = [7, 8, 9, 54, 55, 60, 61, 62, 79, 80];
+const GHOSTS = [92, 93, 94];
+const HOVERERS = [109, 110, 81, 82];
+const BATS = [41, 42];
+const DIGGERS = [27, 28, 50, 51, 74, 75, 98, 99, 88, 89];
+const OPEN_WATER = ['coast'];
+// what peeks out of the ground cover in each area (by type)
+const HABITAT = {
+    meadow: ['normal', 'grass', 'bug', 'poison', 'fairy'], forest: ['grass', 'bug', 'poison', 'normal', 'electric'],
+    marsh: ['grass', 'poison', 'bug'], night: ['normal', 'fairy', 'psychic', 'poison'], coast: [], canyon: [], snow: [], cave: []
+};
+const SEA_LIFE = [129, 129, 129, 129, 72, 72, 116, 118, 120, 90, 130];
+function sceneryKind(id, area, night) {
+    if (area === 'snow' && (id === 86 || id === 87)) return 'peek'; // Seel bash up through the ice
+    if (SWIMMERS.includes(id) || AMPHIBIANS.includes(id)) return OPEN_WATER.includes(area) ? 'swim' : null;
+    if (GHOSTS.includes(id)) return night ? 'float' : null;
+    if (HOVERERS.includes(id)) return 'float';
+    if (BATS.includes(id)) return null;
+    if (DIGGERS.includes(id)) return 'peek';
+    const t = M.species(id).types;
+    if (t.includes('flying')) return null;
+    return t.some(x => (HABITAT[area] || []).includes(x)) ? 'peek' : null;
+}
+// how a Pokemon you spot up close arrives and leaves
+function sightKind(id, area) {
+    if (SWIMMERS.includes(id)) return OPEN_WATER.includes(area) ? 'swim' : null;
+    if (AMPHIBIANS.includes(id)) return OPEN_WATER.includes(area) ? 'swim' : 'walk';
+    if (GHOSTS.includes(id) || HOVERERS.includes(id) || BATS.includes(id)) return 'float';
+    return M.species(id).types.includes('flying') ? 'fly' : 'walk';
+}
+if (SK.Wildlife) {
+    SK.Wildlife.source = area => {
+        if (!GD.AREAS[area]) return [];
+        const ph = timePhase(area), night = ph === 'night' || area === 'cave';
+        const ids = timedPool(area).filter(([, r, w]) => r !== 'r' && w >= 0.6).map(([id]) => id);
+        if (OPEN_WATER.includes(area)) ids.push(...SEA_LIFE);
+        return ids.map(id => ({ id, url: M.spriteUrl(id, false, false), kind: sceneryKind(id, area, night) })).filter(w => w.kind);
+    };
+}
+// A wild Pokemon that can be met on land (no fish flopping out of the grass)
+function landEncounter(loc, opts) {
+    let enc = rollEncounter(loc, opts);
+    for (let i = 0; i < 8 && !sightKind(enc.id, 'meadow'); i++) enc = rollEncounter(loc, { noRare: true });
+    return enc;
+}
 function areaStat(id) {
     gameState.areaStats = gameState.areaStats || {};
     return gameState.areaStats[id] || (gameState.areaStats[id] = { wins: 0, trainers: 0, finds: 0, caught: 0 });
@@ -71,8 +155,13 @@ function bossVariant(n) {
     const i = (gameState.world && gameState.world.bosses && gameState.world.bosses[n]) || 0;
     return list[Math.min(i, list.length - 1)];
 }
+// Bosses are a little tougher than the base data from chapter 1 on
+const bossBump = n => (n >= 2 ? 2 : n >= 1 ? 1 : 0);
 function bossTeam(n) {
-    return bossVariant(n).map(([sid, lvl]) => [sid === 'RIVAL' ? GD.rivalSpecies(gameState.story.starter || 25, lvl) : sid, lvl]);
+    return bossVariant(n).map(([sid, base]) => {
+        const lvl = base + bossBump(n);
+        return [sid === 'RIVAL' ? GD.rivalSpecies(gameState.story.starter || 25, lvl) : sid, lvl];
+    });
 }
 function guardianName(n) {
     const ch = GD.STORY[n];
@@ -82,7 +171,7 @@ function guardianName(n) {
 function rivalLevel(n) {
     for (let i = n; i >= 0; i--) {
         const e = bossVariant(i).find(t => t[0] === 'RIVAL');
-        if (e) return e[1];
+        if (e) return e[1] + bossBump(i);
     }
     return 5;
 }
@@ -222,6 +311,16 @@ function newGameFromTitle() {
 function enterGame() {
     if (gameStarted) return;
     gameStarted = true;
+    // the clock and where you were standing in each area carry over from the save
+    if (SK.Journey) {
+        SK.Journey.restore(gameState.journey);
+        if (Scene._state) Scene._state.camX = SK.Journey.startX(gameState.location);
+    }
+    if (SK.DayCycle) {
+        SK.DayCycle.h = typeof gameState.clock === 'number' ? gameState.clock : 8;
+        SK.DayCycle.running = true;
+    }
+    if (SK.Journey) SK.Journey.onPlace = (area, name) => { if (area === gameState.location) logStory(`You reach ${name}.`); };
     const landing = elements.landingPage;
     landing.classList.add('closing');
     setTimeout(() => {
@@ -352,7 +451,7 @@ function confirmNewGame() {
     gameState.player.name = setup.name;
     gameState.player.char = ch.sprite;
     gameState.player.sprite = GD.SPRITE(ch.sprite);
-    Object.assign(gameState.inventory, { pokeballs: 5, potions: 3 });
+    Object.assign(gameState.inventory, { pokeballs: 5, potions: 2 });
     const mon = M.create(setup.starter, 5, { owned: true, nickname: nick });
     gameState.team = [mon];
     gameState.story.starter = setup.starter;
@@ -597,6 +696,14 @@ const Dialogue = (() => {
 
     const fill = text => fillText(text);
 
+    // Take the answer buttons away completely (hidden, emptied, layout class cleared)
+    function hideChoices() {
+        const box = elements.dialogueChoices;
+        box.hidden = true;
+        box.classList.remove('many');
+        box.innerHTML = '';
+    }
+
     function speaker(key) {
         if (key[0] === '@') return { name: key.slice(1).toUpperCase(), cls: 'npc' };
         if (key === 'PLAYER') return { name: gameState.player.name.toUpperCase(), cls: 'player' };
@@ -612,7 +719,7 @@ const Dialogue = (() => {
         elements.dialogueName.hidden = !who.name;
         elements.dialogue.className = `dialogue-box ${who.cls}`;
         elements.dialogueText.textContent = '';
-        elements.dialogueChoices.hidden = true;
+        hideChoices();
         elements.dialogue.hidden = false;
         logStory((who.name ? who.name + ': ' : '') + full);
         const id = ++lineId;
@@ -644,7 +751,7 @@ const Dialogue = (() => {
         elements.dialogueChoices.hidden = false;
         return new Promise(resolve => {
             pickFn = i => {
-                elements.dialogueChoices.hidden = true;
+                hideChoices();
                 pickFn = null;
                 if (i >= 0) logStory(`> ${fill(options[i])}`);
                 resolve(i);
@@ -680,7 +787,7 @@ const Dialogue = (() => {
     document.querySelector('.visual-section').addEventListener('click', e => {
         if (!elements.dialogue.hidden && !elements.dialogue.contains(e.target)) advance();
     });
-    const close = () => { finishTyping(); elements.dialogue.hidden = true; elements.dialogueChoices.hidden = true; };
+    const close = () => { finishTyping(); elements.dialogue.hidden = true; hideChoices(); };
     return {
         show, ask, advance, setText, close,
         isOpen: () => !elements.dialogue.hidden,
@@ -1048,6 +1155,7 @@ function giveRequestReward(area) {
 // =====================================================================
 // Exploration
 // =====================================================================
+let battleStreak = 0; // EXPLORE steps in a row that were battles
 function enhancedExploreArea() {
     if (battle) return;
     runAction(async () => {
@@ -1058,14 +1166,15 @@ function enhancedExploreArea() {
         if (here && !st.introSeen[st.chapter]) { await playChapterIntro(); return; }
 
         logStory(`Exploring ${Scene.biome().name}...`);
-        await Scene.walk(rint(9, 13) / 10);
+        await Scene.walk(rint(14, 18) / 10);
+        if (SK.DayCycle) SK.DayCycle.advance(0.2); // each stretch of road takes a little while
         const stat = areaStat(loc);
         stat.explores = (stat.explores || 0) + 1;
         // walking together builds friendship
         gameState.team.forEach(m => { if (Math.random() < 0.5) M.addFriendship(m, 1); });
 
         if (!ensureHealthyLead()) {
-            toast("Your Pokemon are too tired to fight. Visit the Pokemon Center (MENU)!");
+            toast("Your Pokemon are too tired to fight. Heal them with the BAG or at the Pokemon Center (MENU).");
             return;
         }
         if (here && st.bossReady) { await startBossBattle(); return; }
@@ -1080,14 +1189,16 @@ function enhancedExploreArea() {
         if (offer) { await offerRequest(loc); await playBonds(); return; }
 
         // Not every step is a battle: activities (fishing, digging, rescues, quizzes...),
-        // wild Pokemon, trainers, and little events on the road.
+        // wild Pokemon, trainers, and little events on the road. About one step in
+        // three is a battle, and never more than two battles in a row.
         // Story objectives that need an activity make one more likely.
-        const actP = pendingActKinds(loc).length ? 0.42 : 0.27;
+        const actP = pendingActKinds(loc).length ? 0.42 : 0.32;
+        const canFight = battleStreak < 2;
         const r = Math.random();
-        if (r < actP) await runActivity();
-        else if (r < actP + 0.36) await startWildBattle();
-        else if (r < actP + 0.49 && gameState.stats.battles > 1) await startTrainerBattle();
-        else { await randomEvent(); await playBonds(); }
+        if (r < actP) { battleStreak = 0; await runActivity(); }
+        else if (canFight && r < actP + 0.24) { battleStreak++; await startWildBattle(); }
+        else if (canFight && r < actP + 0.34 && gameState.stats.battles > 1) { battleStreak++; await startTrainerBattle(); }
+        else { battleStreak = 0; await randomEvent(); await playBonds(); }
     });
 }
 
@@ -1110,23 +1221,177 @@ async function randomEvent() {
     const ballKey = chN >= 4 && Math.random() < 0.3 ? 'ultraballs' : chN >= 2 && Math.random() < 0.4 ? 'greatballs' : 'pokeballs';
     const events = [
         { w: partnerHere ? 18 : 0, run: () => Dialogue.show([['PARTNER', pickOne(banter)]]) },
-        { w: 10, run: () => { toast(fillText(pickOne(flavor))); Scene.fx('think'); } },
+        { w: 4, run: () => { toast(fillText(pickOne(flavor))); Scene.fx('think'); } },
+        { w: 18, run: () => wildSighting() },
+        { w: 9, run: () => rustlingGrass() },
+        { w: 6, run: () => followTracks() },
         { w: lensHint ? 14 : 0, run: () => Dialogue.show([['SYS', 'The Prism Lens hums softly in your pocket. There is something hidden nearby...'], ['PLAYER', "Let's SEARCH around here, {partner}."]]) },
-        { w: 11, run: () => { const k = chN >= 4 ? 'superpotions' : 'potions'; inv[k]++; areaStat(area).finds++; toast(`You found a ${GD.ITEMS[k].name}!`); Scene.fx('item'); } },
-        { w: 10, run: () => { const amt = rint(20, 60) * (chN + 1); gameState.player.money += amt; toast(`You found $${amt} on the path!`); Scene.fx('money'); } },
-        { w: 9, run: () => { inv[ballKey]++; areaStat(area).finds++; toast(`You found a ${GD.ITEMS[ballKey].name}!`); Scene.fx('item'); } },
+        { w: 6, run: () => { const k = chN >= 4 ? 'superpotions' : 'potions'; inv[k]++; areaStat(area).finds++; toast(`You found a ${GD.ITEMS[k].name}!`); Scene.fx('item'); } },
+        { w: 6, run: () => { const amt = rint(10, 30) * (chN + 1); gameState.player.money += amt; toast(`You found $${amt} on the path!`); Scene.fx('money'); } },
+        { w: 5, run: () => { inv[ballKey]++; areaStat(area).finds++; toast(`You found a ${GD.ITEMS[ballKey].name}!`); Scene.fx('item'); } },
         { w: 9, run: () => {
             if (lead && lead.hp < lead.maxHp && lead.hp > 0) { const h = Math.min(10, lead.maxHp - lead.hp); lead.hp += h; toast(`${lead.name} found an Oran Berry and restored ${h} HP!`); Scene.fx('heal'); }
             else { M.addFriendship(lead, 3); toast(`${lead.name} found an Oran Berry and munched it happily.`); Scene.fx('item'); }
         } },
-        { w: chN >= 3 ? 4 : 0, run: () => { const k = pickOne(Object.keys(GD.ITEMS).filter(k2 => GD.ITEMS[k2].stone)); inv[k]++; areaStat(area).finds++; toast(`Something glints in the dirt... a ${GD.ITEMS[k].name}!`); Scene.fx('item'); } },
+        { w: chN >= 3 ? 2 : 0, run: () => { const k = pickOne(Object.keys(GD.ITEMS).filter(k2 => GD.ITEMS[k2].stone)); inv[k]++; areaStat(area).finds++; toast(`Something glints in the dirt... a ${GD.ITEMS[k].name}!`); Scene.fx('item'); } },
         { w: gameState.outbreak ? 0 : 7, run: () => startOutbreak() },
-        { w: 6, run: () => { toast(pickOne(['A flock of Pidgey flies overhead.', 'Bird Pokemon circle high above you.', 'Wings flutter past. Something is migrating.'])); Scene.fx('birds'); } },
-        { w: 6, run: () => { toast('A refreshing breeze blows past. Your team looks lively!'); gameState.team.forEach(m => M.addFriendship(m, 1)); Scene.fx('breeze'); } }
+        { w: 3, run: () => { toast(pickOne(['A flock of Pidgey flies overhead.', 'Bird Pokemon circle high above you.', 'Wings flutter past. Something is migrating.'])); Scene.fx('birds'); } },
+        { w: 3, run: () => { toast('A refreshing breeze blows past. Your team looks lively!'); gameState.team.forEach(m => M.addFriendship(m, 1)); Scene.fx('breeze'); } }
     ];
     let roll = Math.random() * events.reduce((sum, e) => sum + e.w, 0);
     for (const e of events) { roll -= e.w; if (roll <= 0) { await e.run(); break; } }
     updateUI();
+}
+
+// ---------------------------------------------------------------------
+// Pokemon moments on the road (EXPLORE): not every one is a battle, but
+// you always get to meet a Pokemon and choose what happens.
+// ---------------------------------------------------------------------
+const SIGHT_DOING = {
+    meadow: ['nibbling clover in the grass', 'chasing a butterfly', 'napping in a patch of sunlight'],
+    forest: ['poking around between the tree roots', 'munching on fallen berries', 'peeking out from behind a stump'],
+    coast: ['playing in the surf', 'digging in the warm sand', 'watching the waves roll in'],
+    canyon: ['sunning itself on a warm rock', 'scratching at the red dirt', 'kicking up little clouds of dust'],
+    snow: ['rolling around in the fresh snow', 'sliding down a little icy slope', 'catching snowflakes on its tongue'],
+    marsh: ['splashing in a muddy puddle', 'hiding among the reeds', 'shaking rain off its back'],
+    night: ['wandering in the moonlight', 'gazing up at the stars', 'nosing through the dewy grass'],
+    cave: ['sniffing around the glowing crystals', 'scraping at the cave wall', 'drinking from a dripping pool']
+};
+
+// A wild Pokemon in plain view: sneak up and battle it, watch it, or take a photo
+async function wildSighting() {
+    const loc = gameState.location;
+    let enc = rollEncounter(loc, { noRare: Math.random() < 0.75 });
+    for (let i = 0; i < 8 && !sightKind(enc.id, loc); i++) enc = rollEncounter(loc, { noRare: true });
+    const id = enc.id, name = M.species(id).name;
+    const motion = sightKind(id, loc) || 'walk';
+    markSeen(id);
+    await SK.Wildlife.spot(Scene._state, { id, url: M.spriteUrl(id, false, enc.shiny), kind: motion });
+    const night = timePhase(loc) === 'night';
+    const doing = pickOne(motion === 'swim' ? ['splashing in the shallows', 'leaping out of the waves', 'bobbing on the swell']
+        : motion === 'float' ? (night ? ['drifting through the dark', 'glowing faintly in the moonlight'] : ['drifting lazily through the air', 'hovering over the grass'])
+        : motion === 'fly' ? ['pecking at seeds on the ground', 'preening its feathers', 'resting its wings']
+        : night && loc !== 'cave' ? ['wandering in the moonlight', 'sniffing the dewy grass', 'yawning sleepily'] : SIGHT_DOING[loc] || ['wandering nearby']);
+    await Dialogue.show([['SYS', `A wild ${name} is ${doing}.${enc.shiny ? ' Its colors look unusual... it might be shiny!' : enc.rarity === 'r' ? ' You have not seen many of those around here!' : ''} It has not noticed you yet.`]]);
+    const c = await Dialogue.ask('What do you do?', ['Sneak up and battle it', 'Watch it quietly', 'Take a photo for the Professor'], { auto: Math.random() < 0.6 ? 0 : 1 });
+    const chN = Math.min(gameState.story.chapter, 7);
+    const battleIt = async intro => {
+        SK.Wildlife.release('gone');
+        Dialogue.close();
+        if (!ensureHealthyLead()) { toast('Your team is too tired to battle right now.'); return; }
+        await startWildBattle({ species: id, level: enc.level, shiny: enc.shiny, intro });
+    };
+    if (c === 0) {
+        if (Math.random() < 0.72) {
+            await Dialogue.show([['SYS', `You creep closer, step by careful step... the ${name} is right in front of you!`]]);
+            await battleIt(`You surprised the wild ${name}!`);
+        } else {
+            SK.Wildlife.notice();
+            await wait(500);
+            SK.Wildlife.release('flee');
+            await Dialogue.show([['SYS', `Snap! A twig breaks under your foot and the ${name} dashes away.`], ['PARTNER', '{cry} ({partner} looks at your feet, then at you.)']]);
+        }
+        return;
+    }
+    if (c === 1) {
+        const lead = active();
+        gameState.player.exp += 5;
+        gameState.team.filter(isPartner).forEach(p => M.addFriendship(p, 2));
+        await Dialogue.show([['SYS', `You crouch down and watch. The ${name} goes on ${doing}, completely at ease.`], ['PARTNER', '{cry} ({partner} watches too, very still and very curious.)']]);
+        const r = Math.random();
+        if (r < 0.28) {
+            SK.Wildlife.notice();
+            await Dialogue.show([['SYS', `The ${name} spots {partner}... and bounds over, eager for a battle!`]]);
+            await battleIt(`The curious ${name} wants to battle!`);
+            return;
+        }
+        if (r < 0.5 && lead) {
+            if (lead.hp < lead.maxHp) {
+                const h = Math.min(Math.ceil(lead.maxHp * 0.25), lead.maxHp - lead.hp);
+                lead.hp += h;
+                await Dialogue.show([['SYS', `Before it leaves, the ${name} nudges an Oran Berry toward ${lead.name}. ${lead.name} recovered ${h} HP!`]]);
+                Scene.fx('heal');
+            } else {
+                M.addFriendship(lead, 3);
+                await Dialogue.show([['SYS', `The ${name} and ${lead.name} sniff noses, then it trots happily away.`]]);
+            }
+        } else {
+            await Dialogue.show([['SYS', `After a while, the ${name} wanders off. What a peaceful moment.`]]);
+        }
+        SK.Wildlife.release('leave');
+        return;
+    }
+    // photo
+    Scene._state.flash = { color: '#ffffff', a: 0.7, decay: 3 };
+    await wait(250);
+    const r = Math.random();
+    if (r < 0.15) {
+        SK.Wildlife.notice();
+        await Dialogue.show([['SYS', `*Click!* The flash startles the ${name}, and it charges at you!`]]);
+        await battleIt(`The startled ${name} attacks!`);
+        return;
+    }
+    if (r < 0.3) {
+        SK.Wildlife.release('flee');
+        await Dialogue.show([['SYS', `*Click!* The ${name} jumps at the flash and scampers off. The photo is just a blur...`]]);
+        return;
+    }
+    const pay = rint(10, 25) * (chN + 1) + (enc.rarity === 'r' ? 60 : 0) + (enc.shiny ? 200 : 0);
+    giveMoney(pay, `The Professor loved your ${name} photo! He sent $${pay} for his research.`);
+    await Dialogue.show([['SYS', `*Click!* A perfect shot of the ${name}${enc.shiny ? ', shiny colors and all' : ''}. You send it to the Professor.`]]);
+    SK.Wildlife.release('leave');
+}
+
+// Three patches of grass rustle at once: one hides a Pokemon, one hides an item
+async function rustlingGrass() {
+    Scene.fx('search');
+    await Dialogue.show([['SYS', pickOne(['Three patches of tall grass are rustling at once!', 'The grass ahead rustles in three different places...'])], ['PARTNER', '{cry} ({partner} perks up its ears.)']]);
+    await Dialogue.ask('Which patch do you check?', ['The left one', 'The middle one', 'The right one'], { auto: rint(0, 2) });
+    const r = Math.random();
+    if (r < 0.5 && ensureHealthyLead()) {
+        Dialogue.close();
+        await startWildBattle({ intro: 'A wild Pokemon jumps out of the grass!' });
+    } else if (r < 0.78) {
+        const chN = Math.min(gameState.story.chapter, 7);
+        const key = pickOne(chN >= 2 ? ['pokeballs', 'potions', 'greatballs'] : ['pokeballs', 'potions']);
+        Dialogue.close();
+        giveItem(key, 1, 'found');
+        areaStat(gameState.location).finds++;
+    } else {
+        const enc = landEncounter(gameState.location, { noRare: true });
+        const name = M.species(enc.id).name;
+        const motion = sightKind(enc.id, 'meadow') || 'walk';
+        markSeen(enc.id);
+        // it bursts out of the grass; birds then take off
+        await SK.Wildlife.spot(Scene._state, { id: enc.id, url: M.spriteUrl(enc.id), kind: motion === 'float' ? 'float' : 'walk', flyer: motion === 'fly' });
+        SK.Wildlife.notice();
+        await wait(400);
+        SK.Wildlife.release('flee');
+        await Dialogue.show([['SYS', `A ${name} bursts out of the grass and zooms away! At least you got a good look at it.`]]);
+    }
+}
+
+// Fresh footprints: follow them to a Pokemon (often an unusual one) or a hidden stash
+async function followTracks() {
+    await Dialogue.show([['SYS', pickOne(['You spot a trail of fresh footprints leading off the path.', 'Strange little tracks cross the trail here...'])], ['PARTNER', '{cry} ({partner} sniffs the tracks, tail wagging.)']]);
+    const c = await Dialogue.ask('Follow the tracks?', ['Follow them', 'Stay on the path'], { auto: 0 });
+    if (c !== 0) { await Dialogue.show([['SYS', 'You leave the tracks be and carry on.']]); return; }
+    await Scene.walk(0.8);
+    const r = Math.random();
+    if (r < 0.55 && ensureHealthyLead()) {
+        Dialogue.close();
+        await startWildBattle({ rareBoost: 4, intro: 'The tracks lead straight to a wild Pokemon!' });
+    } else if (r < 0.8) {
+        Dialogue.close();
+        smallGift('found');
+        await Dialogue.show([['SYS', 'The tracks end at a little hollow where some Pokemon had stashed treasures. It left one behind for you!']]);
+    } else {
+        const enc = rollEncounter(gameState.location, { rareBoost: 3 });
+        const name = M.species(enc.id).name;
+        markSeen(enc.id);
+        gameState.team.filter(isPartner).forEach(p => M.addFriendship(p, 2));
+        await Dialogue.show([['SYS', `The tracks lead to a ${name} fast asleep under a bush. You tiptoe away and let it dream.`], ['PARTNER', '{cry} ({partner} yawns too.)']]);
+    }
 }
 
 // A mass outbreak: one Pokemon shows up far more often in one area for a while
@@ -1176,8 +1441,8 @@ function searchForSecrets() {
         if (r < 0.2 && ensureHealthyLead()) {
             toast('You startled a wild Pokemon!');
             await startWildBattle({ rareBoost: 2 });
-        } else if (r < 0.45) {
-            const key = st.chapter >= 2 && Math.random() < 0.3 ? 'greatballs' : Math.random() < 0.5 ? 'pokeballs' : 'potions';
+        } else if (r < 0.36) {
+            const key = st.chapter >= 2 && Math.random() < 0.25 ? 'greatballs' : Math.random() < 0.5 ? 'pokeballs' : 'potions';
             gameState.inventory[key]++;
             areaStat(loc).finds++;
             toast(`You found a hidden ${GD.ITEMS[key].name}!`);
@@ -1429,29 +1694,32 @@ function travelTo(id) {
 // =====================================================================
 // Encounters
 // =====================================================================
-// A species from the area's pool, at a level that fits your lead:
-// never above the area's range, and only slightly above your Pokemon early on.
+// A species from the area's pool, at a level that fits your team: from 3 below
+// to 1 above (rare ones a level higher), always inside the area's range.
 function rollEncounter(areaId, opts = {}) {
     const area = GD.AREAS[areaId];
     const boost = (opts.rareBoost || 1) * (gameState.story.complete ? 2 : 1);
-    const pool = areaPool(areaId)
+    const pool = timedPool(areaId)
         .filter(([, r]) => !opts.noRare || r !== 'r')
-        .map(([id, r]) => ({ id, r, w: GD.RARITY[r].weight * (r === 'r' ? boost : 1) }));
+        .map(([id, r, mul, nightOnly]) => ({ id, r, nightOnly, w: GD.RARITY[r].weight * (r === 'r' ? boost : 1) * mul }));
     let roll = Math.random() * pool.reduce((s, p) => s + p.w, 0);
     let pick = pool[0];
     for (const p of pool) { roll -= p.w; if (roll <= 0) { pick = p; break; } }
     const o = gameState.outbreak;
+    let shinyMul = 1;
     if (opts.species) pick = { id: opts.species, r: (areaPool(areaId).find(([pid]) => pid === opts.species) || [0, 'u'])[1] };
     else if (o && o.area === areaId && !opts.noRare && Math.random() < 0.5) {
         pick = { id: o.id, r: 'u' };
+        shinyMul = 4; // outbreaks are the best place to hunt shinies
         if (--o.left <= 0) { gameState.outbreak = null; logStory(`The ${M.species(o.id).name} outbreak is dying down.`); }
     }
     const [lo, hi] = area.levels;
-    const ref = active() ? active().level : lo;
-    const cap = clampN(ref + 1, lo, hi);
-    let level = lo + Math.floor(Math.pow(Math.random(), 1.4) * (cap - lo + 1));
+    const lead = active();
+    const top = gameState.team.length ? Math.max(...gameState.team.map(m => m.level)) : lo;
+    const ref = lead ? Math.round((lead.level + top) / 2) : lo;
+    let level = ref + rint(-3, 1) + (pick.r === 'r' ? 1 : 0);
     if (gameState.stats.battles === 0) level = lo; // the very first battle is always gentle
-    return { id: pick.id, rarity: pick.r, level: clampN(level, lo, cap) };
+    return { id: pick.id, rarity: pick.r, level: clampN(level, lo, hi), shiny: Math.random() < M.SHINY_ODDS * shinyMul, nightOnly: !!pick.nightOnly };
 }
 
 function makeBattle(kind, foes, extra = {}) {
@@ -1464,7 +1732,7 @@ function makeBattle(kind, foes, extra = {}) {
         engine: new BE.Battle({
             kind, team: gameState.team, foes, trainerName: extra.trainerName || '',
             playerName: gameState.player.name, inventory: gameState.inventory, ui: battleUI,
-            aiSmart: extra.smart != null ? extra.smart : 0.4
+            aiSmart: extra.smart != null ? extra.smart : kind === 'wild' ? 0.25 : 0.6
         })
     };
     foes.forEach(f => markSeen(f.id));
@@ -1475,13 +1743,17 @@ function makeBattle(kind, foes, extra = {}) {
 // opts: rareBoost, noRare, species (a set Pokemon), intro (log line), levelBonus
 async function startWildBattle(opts = {}) {
     const enc = rollEncounter(gameState.location, opts);
+    if (opts.level) enc.level = opts.level;
+    if (opts.shiny != null) enc.shiny = opts.shiny;
     if (opts.levelBonus) enc.level = clampN(enc.level + opts.levelBonus, 2, 100);
     logStory(opts.intro || 'Something is moving in the grass...');
-    const mon = M.create(enc.id, enc.level);
+    const mon = M.create(enc.id, enc.level, { shiny: enc.shiny });
     makeBattle('wild', [mon]);
     const appeared = await Scene.startEncounter(Scene.preload(mon.sprites.front).then(() => mon));
     if (!appeared) { battle = null; gameState.currentWildPokemon = null; return; }
     gameState.stats.battles++;
+    if (mon.shiny) { gameState.stats.shinySeen = (gameState.stats.shinySeen || 0) + 1; logStory(`★ A shiny ${mon.name}! Its colors are different from the others. Don't let it get away!`); }
+    else if (enc.nightOnly) logStory(`${mon.name} only comes out here after dark!`);
     haptic(mon.shiny ? [60, 60, 60, 60, 120] : 40);
     toast(`A wild ${mon.name} appeared!${mon.shiny ? " It's shiny!" : enc.rarity === 'r' ? ' It looks rare!' : ''}`);
     logStory(`Go, ${active().name}!`);
@@ -1502,13 +1774,14 @@ async function startTrainerBattle() {
     const tc = TRAINERS[pickTrainerClass(loc)];
     const name = `${tc.cls} ${pickOne(tc.names)}`;
     const chN = gameState.story.chapter;
-    const count = chN >= 5 ? rint(2, 3) : chN >= 2 ? rint(1, 3) : rint(1, 2);
+    const count = chN >= 5 ? rint(2, 4) : chN >= 2 ? rint(2, 3) : rint(1, 2);
     const hi = GD.AREAS[loc].levels[1];
     const roster = tc.roster.filter(([, min]) => !min || min <= hi);
     const foes = Array.from({ length: count }, () => {
         const [sid, min] = pickOne(roster.length ? roster : tc.roster);
-        const level = Math.max(rollEncounter(loc, { noRare: true }).level, min || 0);
-        return M.create(W.evolvedFor(sid, level), level, { iv: rint(0, 12) });
+        // trainers train: a level or two above the wild Pokemon here
+        const level = Math.max(Math.min(rollEncounter(loc, { noRare: true }).level + rint(1, 2), hi + 2), min || 0);
+        return M.create(W.evolvedFor(sid, level), level, { iv: rint(8, 20) });
     });
     const prize = tc.pay * foes[foes.length - 1].level;
     const intro = pickOne(tc.intro);
@@ -1531,9 +1804,9 @@ async function startBossBattle() {
     const boss = ch.boss;
     const isTrainer = boss.kind === 'trainer';
     const person = isTrainer ? GD.PEOPLE[boss.who] : null;
-    const foes = bossTeam(chapterIndex()).map(([id, lvl]) => M.create(id, lvl, { iv: boss.iv != null ? boss.iv : 15 }));
+    const foes = bossTeam(chapterIndex()).map(([id, lvl]) => M.create(id, lvl, { iv: Math.min(31, (boss.iv != null ? boss.iv : 15) + 6), shiny: false }));
     if (!isTrainer) await Dialogue.show(boss.intro, ch);
-    makeBattle(boss.kind, foes, { boss: true, trainerName: isTrainer ? person.name : bossLabel(ch), prize: boss.money || 0, smart: boss.smart });
+    makeBattle(boss.kind, foes, { boss: true, trainerName: isTrainer ? person.name : bossLabel(ch), prize: boss.money || 0, smart: Math.min(0.95, (boss.smart != null ? boss.smart : 0.6) + 0.15) });
     const appeared = await Scene.startEncounter(Scene.preload(foes[0].sprites.front).then(() => foes[0]), {
         trainerUrl: isTrainer ? GD.SPRITE(person.sprite) : null,
         aura: isTrainer ? null : AURA,
@@ -1841,6 +2114,7 @@ async function finishBattle(outcome) {
         foe.owned = true;
         if (foe.status === 'tox') foe.status = 'psn';
         markCaught(foe.id);
+        if (foe.shiny) { gameState.stats.shinyCaught = (gameState.stats.shinyCaught || 0) + 1; toast(`You caught a shiny ${foe.name}!`); }
         haptic([50, 60, 120]);
         if (gameState.team.length < MAX_TEAM) {
             gameState.team.push(foe);
@@ -1901,19 +2175,74 @@ async function finishBattle(outcome) {
 // =====================================================================
 // Services
 // =====================================================================
+// Care is not free any more. The fee follows each Pokemon's level, and a fainted
+// Pokemon costs far more than a scratched one. Free when: nothing needs care,
+// your first visit in each chapter, or basic care when you cannot pay.
+const needsCare = m => m.hp < m.maxHp || !!m.status || m.moves.some(sl => sl.pp < sl.maxPp);
+const careFee = m => (m.hp <= 0 ? 60 + m.level * 15 : 10 + m.level * 4);
+function centerQuote() {
+    const hurt = gameState.team.filter(needsCare);
+    const fainted = hurt.filter(m => m.hp <= 0).length;
+    return { hurt, fainted, fee: Math.ceil(hurt.reduce((sum, m) => sum + careFee(m), 0) / 10) * 10 };
+}
+const freeCareReady = () => gameState.story.careCh !== gameState.story.chapter;
+
+// Basic care: status cured and awake Pokemon back to at least half HP. No PP, and
+// fainted Pokemon stay fainted unless the whole team is down (then the lead wakes up).
+function basicCare() {
+    const team = gameState.team;
+    const allDown = team.every(m => m.hp <= 0);
+    team.forEach(m => {
+        if (m.hp <= 0) return;
+        m.status = null;
+        m.sleepTurns = 0;
+        m.hp = Math.max(m.hp, Math.ceil(m.maxHp / 2));
+    });
+    if (allDown && team[0]) { team[0].hp = Math.ceil(team[0].maxHp / 2); team[0].status = null; }
+}
+
 function visitPokemonCenter() {
     if (battle) { toast("You can't leave in the middle of a battle!"); return; }
     closeAllModals();
     runAction(async () => {
-        const hurt = gameState.team.some(m => m.hp < m.maxHp || m.status || m.moves.some(sl => sl.pp < sl.maxPp));
-        await Dialogue.show([['NURSE', hurt ? "Welcome to the Pokemon Center! I'll take your Pokemon for a short rest." : 'Welcome! Your Pokemon look healthy, but a quick check-up never hurts.']]);
-        healAll();
+        const st = gameState.story;
+        const p = gameState.player;
+        const q = centerQuote();
+        if (!q.hurt.length) {
+            await Dialogue.show([['NURSE', 'Welcome! Your Pokemon look perfectly healthy, so there is nothing to treat today.']]);
+            await reviveFossils();
+            saveGame(true);
+            return;
+        }
+        let care = 'full';
+        if (freeCareReady()) {
+            st.careCh = st.chapter;
+            await Dialogue.show([['NURSE', 'Welcome to the Pokemon Center! Your first visit this chapter is free of charge.']]);
+        } else {
+            const what = `${q.hurt.length} of your Pokemon need${q.hurt.length === 1 ? 's' : ''} care${q.fainted ? ` (${q.fainted} fainted)` : ''}.`;
+            if (p.money >= q.fee) {
+                const c = await Dialogue.ask(`${what} Full treatment costs $${q.fee}. You have $${p.money}.`, [`Pay $${q.fee}`, 'Not now']);
+                if (c !== 0) { await Dialogue.show([['NURSE', 'Take care out there! Potions from the Mart can tide you over.']]); return; }
+                p.money -= q.fee;
+                toast(`Paid $${q.fee} for treatment.`);
+            } else {
+                const c = await Dialogue.ask(`${what} Full treatment costs $${q.fee}, but you only have $${p.money}.`, ['Basic care (free)', 'Not now']);
+                if (c !== 0) { await Dialogue.show([['NURSE', 'Take care out there!']]); return; }
+                care = 'basic';
+            }
+        }
+        await Dialogue.show([['NURSE', "I'll take your Pokemon for a short rest."]]);
+        if (care === 'full') healAll(); else basicCare();
         updateUI();
         Scene.fx('heal');
         await wait(700);
-        await Dialogue.show([['NURSE', 'Thank you for waiting. Your Pokemon are fighting fit! We hope to see you again!']]);
+        await Dialogue.show([['NURSE', care === 'full'
+            ? 'Thank you for waiting. Your Pokemon are fighting fit! We hope to see you again!'
+            : (q.fainted && gameState.team.some(m => m.hp <= 0)
+                ? 'I patched up the ones who are awake. Fainted Pokemon need a Revive or full treatment.'
+                : 'I patched them up as best I can. Full treatment also restores move PP.')]]);
         await reviveFossils();
-        if (partner() && gameState.team.some(isPartner)) M.addFriendship(partner(), 1);
+        if (care === 'full' && partner() && gameState.team.some(isPartner)) M.addFriendship(partner(), 1);
         saveGame(true);
     });
 }
@@ -2226,6 +2555,7 @@ function awardList() {
         { icon: 'rod', name: 'Angler', desc: 'Reel in 10 catches', ok: (s.fished || 0) >= 10 },
         { icon: 'shovel', name: 'Fossil Hunter', desc: 'Dig up a fossil', ok: (gameState.story.fossils || []).length > 0 },
         { icon: 'board', name: 'Quest Master', desc: 'Finish 10 Quest Board jobs', ok: (s.quests || 0) >= 10 },
+        { icon: 'shiny', name: 'Shiny Hunter', desc: 'Catch a shiny Pokemon', ok: (s.shinyCaught || 0) >= 1 },
         { icon: 'guide', name: 'Champion of the Prism', desc: 'Finish the story', ok: gameState.story.complete }
     ];
 }
@@ -2346,6 +2676,8 @@ function saveGame(silent) {
         return;
     }
     if (!gameState.team.length) return;
+    if (SK.DayCycle) gameState.clock = Math.round(SK.DayCycle.h * 100) / 100;
+    if (SK.Journey) gameState.journey = SK.Journey.snapshot(Scene._state);
     const { currentWildPokemon, ...data } = gameState;
     localStorage.setItem(SAVE_KEY, JSON.stringify(data));
     if (silent !== true) toast("Game Saved!");

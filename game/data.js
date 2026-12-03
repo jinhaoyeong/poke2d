@@ -562,7 +562,7 @@ window.GameData = (function () {
         superpotions: { name: 'Super Potion', price: 700, desc: 'Restores 60 HP', heal: 60, chapter: 2, pocket: 'meds' },
         hyperpotions: { name: 'Hyper Potion', price: 1500, desc: 'Restores 120 HP', heal: 120, chapter: 4, pocket: 'meds' },
         fullheals: { name: 'Full Heal', price: 400, desc: 'Cures any status condition', cure: true, chapter: 1, pocket: 'meds' },
-        revives: { name: 'Revive', price: 2000, desc: 'Revives a fainted Pokemon to half HP', revive: true, chapter: 3, pocket: 'meds' },
+        revives: { name: 'Revive', price: 2500, desc: 'Revives a fainted Pokemon to half HP', revive: true, chapter: 3, pocket: 'meds' },
         'fire-stone': { name: 'Fire Stone', price: 3000, desc: 'Evolves certain Pokemon', stone: true, chapter: 3, pocket: 'stones' },
         'water-stone': { name: 'Water Stone', price: 3000, desc: 'Evolves certain Pokemon', stone: true, chapter: 3, pocket: 'stones' },
         'thunder-stone': { name: 'Thunder Stone', price: 3000, desc: 'Evolves certain Pokemon', stone: true, chapter: 3, pocket: 'stones' },

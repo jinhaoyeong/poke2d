@@ -154,7 +154,7 @@ window.World = (function () {
                 thanks: ["Look at that! He'll never doubt his grandpa again. Here, take these!"], reward: { item: 'superpotions', qty: 2 } },
             { who: 'beauty', name: 'BEAUTY CORA', goal: { type: 'search', count: 2 }, label: 'Find Cora\'s pearl in the sand',
                 ask: ["I lost a pearl from my necklace somewhere on this beach!", "It was a gift. Could you SEARCH the sand for me?"],
-                thanks: ["My pearl! You're a sweetheart. Please, take this reward."], reward: { money: 1500 } },
+                thanks: ["My pearl! You're a sweetheart. Please, take this reward."], reward: { money: 1000 } },
             { who: 'birdkeeper', name: 'BIRD KEEPER LOU', goal: { type: 'trainers', count: 3 }, label: 'Beat 3 trainers on the coast',
                 ask: ["Team Eclipse scared off the beach crowd, and now the bored trainers are picking fights.", "Battle three of them and calm things down?"],
                 thanks: ["Peace and quiet at last. These Great Balls are yours."], reward: { item: 'greatballs', qty: 3 } }
@@ -176,7 +176,7 @@ window.World = (function () {
                 thanks: ["Bless you. They'll be safe with you. Please take these Ultra Balls."], reward: { item: 'ultraballs', qty: 2 } },
             { who: 'fisherman', name: 'FISHER MOE', goal: { type: 'trainers', count: 3 }, label: 'Beat 3 trainers in the marsh',
                 ask: ["Everyone's cranky in this rain. They keep challenging me while I'm fishing!", "Wear a few of them out for me, would ya?"],
-                thanks: ["Finally, some quiet. Here's what I owe ya."], reward: { money: 2000 } },
+                thanks: ["Finally, some quiet. Here's what I owe ya."], reward: { money: 1400 } },
             { who: 'bugcatcher', name: 'BUG CATCHER TOM', goal: { type: 'search', count: 2 }, label: 'Find Tom\'s jars in the reeds',
                 ask: ["My collecting jars floated away in the flood!", "SEARCH the reeds for them? I'll give you my lucky stone."],
                 thanks: ["My jars! Here's the stone. It's a Leaf Stone, I think?"], reward: { item: 'leaf-stone', qty: 1 } }
@@ -190,7 +190,7 @@ window.World = (function () {
                 thanks: ["Everyone's heading down. You may have saved lives today."], reward: { item: 'hyperpotions', qty: 2 } },
             { who: 'blackbelt', name: 'BLACK BELT KAZU', goal: { type: 'level', level: 28 }, label: 'Bring a Lv 28+ lead Pokemon',
                 ask: ["Only the strong train on Frostpeak. Come back when your lead Pokemon is Level 28 or higher.", "Then I will know you are serious."],
-                thanks: ["Your lead has trained well. These Revives will keep it standing."], reward: { item: 'revives', qty: 2 } }
+                thanks: ["Your lead has trained well. This Revive will keep it standing."], reward: { item: 'revives', qty: 1 } }
         ],
         night: [
             { who: 'lass', name: 'LASS LUNA', goal: { type: 'catch', types: ['ghost', 'psychic'], count: 1 }, label: 'Catch a Ghost- or Psychic-type',
@@ -198,7 +198,7 @@ window.World = (function () {
                 thanks: ["It's... actually kind of cute? Here, take this Moon Stone."], reward: { item: 'moon-stone', qty: 1 } },
             { who: 'gentleman', name: 'GENTLEMAN FELIX', goal: { type: 'search', count: 3 }, label: 'Find Felix\'s lost pocket watch',
                 ask: ["I dropped my pocket watch somewhere on these plains. It belonged to my father.", "Would you SEARCH for it? The pieces must have scattered."],
-                thanks: ["You found every piece. Thank you, truly. Please accept this."], reward: { money: 3000 } },
+                thanks: ["You found every piece. Thank you, truly. Please accept this."], reward: { money: 2000 } },
             { who: 'beauty', name: 'BEAUTY ROSA', goal: { type: 'trainers', count: 4 }, label: 'Beat 4 trainers on the plains',
                 ask: ["Team Eclipse grunts keep sending trainers to block the road.", "Beat four of them and I'll make it worth your while."],
                 thanks: ["Road's clear. These Ultra Balls are yours, darling."], reward: { item: 'ultraballs', qty: 3 } }
@@ -209,7 +209,7 @@ window.World = (function () {
                 thanks: ["That'll hold! You've got a good heart. Take these Hyper Potions."], reward: { item: 'hyperpotions', qty: 3 } },
             { who: 'blackbelt', name: 'BLACK BELT IRA', goal: { type: 'trainers', count: 4 }, label: 'Beat 4 trainers in the cavern',
                 ask: ["The deep cave is the final test of a fighter.", "Defeat four of the trainers who guard it."],
-                thanks: ["You are ready for whatever waits below. Take these."], reward: { item: 'revives', qty: 2 } },
+                thanks: ["You are ready for whatever waits below. Take this."], reward: { item: 'revives', qty: 1 } },
             { who: 'gentleman', name: 'GENTLEMAN OSWIN', goal: { type: 'search', count: 3 }, label: 'Gather 3 crystal samples',
                 ask: ["I study the cave's crystals. They've started to glow violet, like the lights.", "SEARCH for three samples and I'll give you something rare."],
                 thanks: ["Fascinating... Thank you. Here, a Thunder Stone from my collection."], reward: { item: 'thunder-stone', qty: 1 } }

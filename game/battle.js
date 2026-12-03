@@ -36,6 +36,7 @@ window.BattleEngine = (function () {
     const FOE_TARGET = ['selected-pokemon', 'all-opponents', 'random-opponent', 'all-other-pokemon', 'selected-pokemon-me-first'];
     const NO_METRONOME = ['metronome', 'struggle', 'mimic', 'mirror-move', 'transform', 'helping-hand', 'protect', 'counter', 'mirror-coat', 'bide', 'focus-energy'];
     const CATCH_FAIL = ['Oh no! The Pokemon broke free!', 'Aww! It appeared to be caught!', 'Aargh! Almost had it!', 'Gah! It was so close, too!'];
+    const CATCH_SCALE = 0.55; // global catch difficulty (1 = main-series odds)
 
     const vol = () => ({
         stages: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0, accuracy: 0, evasion: 0 },
@@ -110,10 +111,11 @@ window.BattleEngine = (function () {
             return this.movesOf(s).filter(sl => sl.pp > 0 && !(v.disabled && v.disabled.key === sl.key) && !(v.taunt && M.move(sl.key).cls === 'status'));
         }
         say(t) { return this.ui.say(t); }
+        // Fresh volatile state for a Pokemon coming in. The sprite stays hidden here:
+        // the ball animation (release / sendNextFoe) is what shows it.
         resetVol(s) {
             this.vols[s] = vol();
             this.ui.transform(s, null);
-            this.ui.setHidden(s, false);
         }
 
         // Forced continuation (charge turn, recharge, Thrash, Bide, Encore)
@@ -131,13 +133,13 @@ window.BattleEngine = (function () {
             return null;
         }
 
-        // Wild Pokemon pick moves at random; trainers and guardians weigh them up
+        // Wild Pokemon mostly pick at random; trainers and guardians weigh their moves up
         aiAction() {
             const forced = this.forced('f');
             if (forced) return forced;
             const opts = this.usable('f');
             if (!opts.length) return { kind: 'move', key: 'struggle' };
-            if (this.kind === 'wild' || Math.random() > this.aiSmart) return { kind: 'move', key: opts[rnd(opts.length)].key };
+            if (Math.random() > this.aiSmart) return { kind: 'move', key: opts[rnd(opts.length)].key };
             const u = this.mon('f'), t = this.mon('p');
             const scored = opts.map(sl => {
                 const m = M.move(sl.key);
@@ -237,8 +239,11 @@ window.BattleEngine = (function () {
         catchResult(ballMult) {
             const F = this.mon('f');
             const rate = M.species(F.id).rate;
-            const statusMul = (F.status === 'slp' || F.status === 'frz') ? 2.5 : F.status ? 1.5 : 1;
-            const a = Math.floor(((3 * F.maxHp - 2 * F.hp) * rate * ballMult) / (3 * F.maxHp) * statusMul);
+            const statusMul = (F.status === 'slp' || F.status === 'frz') ? 2 : F.status ? 1.5 : 1;
+            // Harder than the main games: every catch is scaled down, more so for
+            // higher-level Pokemon. Weaken it, put it to sleep, and use better Balls.
+            const levelMul = Math.max(0.6, 1 - F.level / 120);
+            const a = Math.floor(((3 * F.maxHp - 2 * F.hp) * rate * ballMult) / (3 * F.maxHp) * statusMul * CATCH_SCALE * levelMul);
             if (a >= 255) return { caught: true, shakes: 3 };
             const b = Math.floor(65536 / Math.pow(255 / Math.max(1, a), 0.1875));
             let n = 0;

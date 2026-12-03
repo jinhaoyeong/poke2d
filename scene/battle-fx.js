@@ -542,10 +542,38 @@
         });
     };
 
-    // Your Pokemon is drawn back into its ball by a red beam
-    BF.recall = function (S, A) {
+    // A shiny Pokemon: two rings of stars burst out around it and it glows
+    BF.shiny = function (S, A) {
+        const c = S.center(A), r = Math.max(10, S.height(A) * 0.5);
+        const at = [0.05, 0.42];
+        let i = 0;
+        return FX.add(S, {
+            dur: 1.15,
+            update(S, dt, e) {
+                while (i < at.length && e.t >= at[i]) {
+                    const turn = i * (TAU / 16);
+                    for (let k = 0; k < 8; k++) {
+                        const a = turn + (k / 8) * TAU;
+                        FX.particle(S, {
+                            x: c.x + Math.cos(a) * r * 0.25, y: c.y + Math.sin(a) * r * 0.25,
+                            vx: Math.cos(a) * r * 2.2, vy: Math.sin(a) * r * 2.2, drag: 3.5,
+                            life: 0.6, shape: 'star', size: k % 2 ? 1 : 2, color: k % 2 ? '#fff3a0' : '#ffffff', vr: 6
+                        });
+                    }
+                    FX.sparkle(S, c.x, c.y, ['#ffffff', '#fff3a0', '#a8e0ff']);
+                    S.flash = { color: '#fff8d0', a: 0.25, decay: 2.5 };
+                    i++;
+                }
+                A.glow = Math.sin(Math.min(1, e.t / 1.15) * Math.PI) * 0.55;
+            }
+        });
+    };
+
+    // A Pokemon is drawn back into its ball by a red beam.
+    // `to`: where the ball is (your side by default; an opposing trainer's on the right).
+    BF.recall = function (S, A, toPoint) {
         const c = S.center(A);
-        const to = { x: -6, y: S.VH * 0.72 };
+        const to = toPoint || { x: -6, y: S.VH * 0.72 };
         return FX.add(S, {
             dur: 0.6,
             update(S, dt, e) {
