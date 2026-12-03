@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pokemon AI Story Adventure</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- ============================== WELCOME SCREEN ============================== -->
+    <div id="landing-page" class="landing-page">
+        <canvas id="title-canvas" class="title-canvas" aria-hidden="true"></canvas>
+        <div class="title-shade" aria-hidden="true"></div>
+
+        <div id="landing-content" class="landing-content">
+            <div class="logo">
+                <div class="logo-ball" aria-hidden="true"><span></span></div>
+                <h1 class="landing-title">POKEMON</h1>
+                <div class="landing-subtitle"><span>AI ADVENTURE</span></div>
+            </div>
+
+            <p class="landing-tagline">Explore living regions, battle wild Pokemon and chat with your AI Professor</p>
+
+            <button id="start-game-btn" class="start-game-btn" onclick="startGameTransition()">
+                <span class="start-arrow" aria-hidden="true">&#9654;</span>
+                <span>PRESS START</span>
+            </button>
+            <div id="title-menu" class="title-menu" hidden>
+                <button class="primary" onclick="continueGame()">▶ CONTINUE</button>
+                <button onclick="newGameFromTitle()">NEW GAME</button>
+            </div>
+            <div id="save-info" class="save-info" hidden></div>
+
+            <div class="landing-footer">
+                <span>v1.1.0</span>
+                <span class="sep" aria-hidden="true"></span>
+                <span>AI POWERED</span>
+                <span class="sep" aria-hidden="true"></span>
+                <span class="key-hint"><kbd>ENTER</kbd> TO START</span>
+            </div>
+        </div>
+
+        <!-- New game: choose your trainer and partner -->
+        <div id="newgame" class="newgame" hidden></div>
+
+        <!-- Shutter closes like a ball, then opens onto the game -->
+        <div id="landing-shutter" class="landing-shutter" aria-hidden="true">
+            <div id="shutter-top" class="shutter-half top"></div>
+            <div id="shutter-bottom" class="shutter-half bottom"></div>
+            <div class="shutter-button"></div>
+        </div>
+        <div class="scanlines" aria-hidden="true"></div>
+    </div>
+
+    <!-- Flash Effect Element -->
+    <div id="transition-flash" class="transition-flash"></div>
+
+    <!-- ============================== GAME ============================== -->
+    <div class="game-container" id="game-container">
+        <header class="device-header">
+            <div class="device-power"><span class="led" aria-hidden="true"></span><span>POWER</span></div>
+            <h1 class="device-title"><span class="title-main">POKEMON</span> <span class="title-sub">ADVENTURE</span></h1>
+            <div class="device-badge">AI</div>
+        </header>
+
+        <main>
+            <!-- Scene display -->
+            <div class="visual-section">
+                <div class="overlay-stats">
+                    <div class="hud-chip trainer-chip">
+                        <span class="hud-name" id="player-name">ASH</span>
+                        <span class="hud-level">LV <b id="player-level">1</b></span>
+                        <span class="hud-exp" title="Experience">
+                            <span class="hud-exp-label">EXP</span>
+                            <span class="hud-exp-bar"><span id="player-exp-fill"></span></span>
+                            <span class="hud-exp-text" id="player-exp">0/100</span>
+                        </span>
+                    </div>
+                    <div class="hud-right">
+                        <div id="auto-indicator" class="hud-chip auto-chip" hidden>AUTO</div>
+                        <div id="weather-display" class="weather-display overlay"><span class="wx-icon">☀️</span><span class="wx-label">Clear Day</span></div>
+                    </div>
+                </div>
+
+                <canvas id="game-canvas" width="1280" height="600"></canvas>
+                <div id="location-banner" class="location-banner"></div>
+                <div id="chapter-card" class="chapter-card" aria-live="polite"></div>
+                <div id="battle-toast" class="battle-toast" aria-live="polite"></div>
+
+                <!-- Story dialogue (click, Enter or Space to continue) -->
+                <div id="dialogue" class="dialogue-box" hidden>
+                    <div id="dialogue-name" class="dialogue-name"></div>
+                    <div id="dialogue-text" class="dialogue-text"></div>
+                    <div id="dialogue-choices" class="dialogue-choices" hidden></div>
+                    <div class="dialogue-next" aria-hidden="true">▼</div>
+                </div>
+            </div>
+
+            <!-- Controls -->
+            <div class="game-controls">
+                <div class="control-pad">
+                    <button id="main-action-btn" class="action-btn big-btn" onclick="enhancedExploreArea()">
+                        <span class="ico">🌲</span><span class="lbl">EXPLORE AREA</span>
+                    </button>
+                    <div class="sub-actions">
+                        <button onclick="searchForSecrets()"><span class="ico">🔍</span><span class="lbl">SEARCH</span></button>
+                        <button onclick="showMap()"><span class="ico">🗺️</span><span class="lbl">MAP</span></button>
+                        <button onclick="generateAIStory()"><span class="ico">✨</span><span class="lbl">AI STORY</span></button>
+                    </div>
+                </div>
+
+                <!-- Battle Controls (Hidden by default) -->
+                <div id="battle-controls" class="battle-controls" style="display: none;" data-view="main"></div>
+
+                <button class="start-btn" onclick="toggleStartMenu()"><span class="ico">☰</span><span class="lbl">MENU</span></button>
+            </div>
+
+            <!-- Log + chat column -->
+            <div class="side-column">
+            <div class="side-inner">
+                <!-- Adventure log -->
+                <section class="panel story-section">
+                    <h3 class="panel-title"><span class="ico">📖</span>ADVENTURE LOG<span class="live-dot" aria-hidden="true"></span></h3>
+                    <div id="objective-bar" class="objective-bar"></div>
+                    <div id="story-text" class="story-display" aria-live="polite">
+                        </div>
+                    <div class="ai-indicator" id="ai-thinking" style="display: none;">⚡ AI PROFESSOR IS THINKING...</div>
+                </section>
+
+                <!-- AI Chat -->
+                <section class="panel ai-chat-section">
+                    <h3 class="panel-title chat-title" onclick="toggleChat()"><span class="ico">🤖</span>PROFESSOR CHAT<button id="chat-collapse-btn" class="panel-toggle" onclick="event.stopPropagation(); toggleChat()" aria-expanded="true" aria-label="Collapse Professor Chat">▾</button></h3>
+                    <div id="ai-chat-display" class="ai-chat-display">
+                        <div class="ai-message from-prof">Prof. Oak: Hello! I'm your AI Pokemon Professor. Ask me anything about Pokemon, strategies, or your adventure!</div>
+                    </div>
+                    <div class="ai-indicator" id="ai-chat-thinking" style="display: none;">🧠 AI PROFESSOR IS THINKING...</div>
+                    <div class="input-section">
+                        <input type="text" id="player-input" placeholder="Ask anything, or type HELP" onkeydown="handleInput(event)" autocomplete="off" aria-label="Message the Professor or enter a command">
+                        <button class="chat-btn ask" onclick="handleAIChat()"><span class="ico">💬</span><span class="lbl">ASK AI</span></button>
+                        <button class="chat-btn cmd" onclick="enhancedProcessPlayerInput()"><span class="ico">🎮</span><span class="lbl">COMMAND</span></button>
+                    </div>
+                </section>
+
+            </div>
+            </div>
+
+        </main>
+    </div>
+
+    <!-- Start Menu (full-screen overlay) -->
+    <div id="start-menu-overlay" class="menu-overlay" style="display: none;" onclick="if (event.target === this) toggleStartMenu()">
+        <div class="menu-container" role="dialog" aria-label="System menu">
+            <div class="menu-header">
+                <h3>SYSTEM MENU</h3>
+                <button class="close-btn" onclick="toggleStartMenu()" aria-label="Close menu">✕</button>
+            </div>
+            <div class="menu-grid">
+                <div class="menu-column">
+                    <h4>SYSTEM</h4>
+                    <button onclick="menuDo(saveGame)"><span class="ico">💾</span><span class="lbl">Save</span></button>
+                    <button onclick="menuDo(loadGame)"><span class="ico">📁</span><span class="lbl">Load</span></button>
+                    <button id="auto-play-btn" onclick="menuDo(simulateAdventure)"><span class="ico">🚀</span><span class="lbl">Auto Play</span></button>
+                    <button onclick="menuDo(openSettings)"><span class="ico">⚙️</span><span class="lbl">Settings</span></button>
+                    <button id="chat-toggle-btn" onclick="menuDo(toggleChatEnabled)"><span class="ico">🤖</span><span class="lbl">AI Chat: On</span></button>
+                    <button class="danger" onclick="menuDo(newAdventure)"><span class="ico">🆕</span><span class="lbl">Reset</span></button>
+                </div>
+                <div class="menu-column">
+                    <h4>SERVICES</h4>
+                    <button onclick="menuDo(visitPokemonCenter)"><span class="ico">🏥</span><span class="lbl">Center</span></button>
+                    <button onclick="menuDo(showPokeMart)"><span class="ico">🛒</span><span class="lbl">Mart</span></button>
+                    <button onclick="menuDo(showTradingPost)"><span class="ico">🔄</span><span class="lbl">Trade</span></button>
+                </div>
+                <div class="menu-column">
+                    <h4>PLAYER</h4>
+                    <button onclick="menuDo(checkInventory)"><span class="ico">🎒</span><span class="lbl">Bag</span></button>
+                    <button onclick="menuDo(showPokemonManager)"><span class="ico">⚡</span><span class="lbl">Team</span></button>
+                    <button onclick="menuDo(showPokedex)"><span class="ico">📕</span><span class="lbl">Pokedex</span></button>
+                    <button onclick="menuDo(showQuestLog)"><span class="ico">📋</span><span class="lbl">Quests</span></button>
+                    <button onclick="menuDo(showAchievements)"><span class="ico">🏆</span><span class="lbl">Awards</span></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================== MODALS ============================== -->
+    <div id="modal-backdrop" class="modal-backdrop" hidden onclick="closeAllModals()"></div>
+
+    <div id="pokemart" class="modal-window" style="display: none;" role="dialog" aria-label="Poke Mart">
+        <div class="modal-header">
+            <h3>🛒 POKE MART</h3>
+            <span class="money-chip">$<span id="player-money">500</span></span>
+        </div>
+        <div id="mart-items" class="mart-items"></div>
+        <div class="modal-actions"><button onclick="hidePokeMart()">CLOSE</button></div>
+    </div>
+
+    <div id="settings-modal" class="modal-window" style="display: none;" role="dialog" aria-label="Settings">
+        <div class="modal-header"><h3>⚙️ SETTINGS</h3></div>
+        <div class="modal-body">
+            <label class="field-label" for="api-key-input">GOOGLE GEMINI API KEY</label>
+            <input type="password" id="api-key-input" class="field-input" placeholder="AIza..." autocomplete="off">
+            <p class="field-note">Stored only in this browser. Leave empty to use the offline Professor.</p>
+        </div>
+        <div class="modal-actions">
+            <button class="primary" onclick="saveSettings()">💾 SAVE</button>
+            <button onclick="closeSettings()">CLOSE</button>
+        </div>
+    </div>
+
+    <div id="pokemon-manager" class="modal-window" style="display: none;" role="dialog" aria-label="Team">
+        <div class="modal-header"><h3>⚡ YOUR TEAM</h3><span class="money-chip" id="team-count">0/6</span></div>
+        <div id="team-summary" class="team-list"></div>
+        <div class="modal-actions"><button onclick="hidePokemonManager()">CLOSE</button></div>
+    </div>
+
+    <div id="map-modal" class="modal-window map-window" style="display: none;" role="dialog" aria-label="Region map">
+        <div class="modal-header"><h3>🗺️ PRISM REGION</h3><span class="money-chip" id="map-progress"></span></div>
+        <div class="map-body">
+            <div class="map-stage">
+                <canvas id="map-canvas" width="320" height="200"></canvas>
+                <div id="map-nodes" class="map-nodes"></div>
+            </div>
+            <div class="map-legend"><span>📍 You</span><span>⭐ Story</span><span>✓ Cleared</span><span>🔒 Unexplored</span></div>
+            <div id="map-info" class="map-info"></div>
+        </div>
+        <div class="modal-actions"><button onclick="closeMap()">CLOSE</button></div>
+    </div>
+
+    <div id="info-modal" class="modal-window" style="display: none;" role="dialog">
+        <div class="modal-header"><h3 id="info-modal-title"></h3><span class="money-chip" id="info-modal-chip" hidden></span></div>
+        <div id="info-modal-body" class="modal-body"></div>
+        <div class="modal-actions"><button onclick="closeInfoModal()">CLOSE</button></div>
+    </div>
+
+    <!-- Scene renderer (pixel-art backgrounds, grounding, effects) -->
+    <script src="scene/util.js"></script>
+    <script src="scene/biome-kit.js"></script>
+    <script src="scene/biomes.js"></script>
+    <script src="scene/fx.js"></script>
+    <script src="scene/battle-fx.js"></script>
+    <script src="scene/engine.js"></script>
+    <script src="scene/map.js"></script>
+    <script src="scene/title.js"></script>
+    <script src="game/pokedata.js"></script>
+    <script src="game/data.js"></script>
+    <script src="game/pokemon.js"></script>
+    <script src="game/battle.js"></script>
+    <script src="game.js"></script>
+</body>
+</html>
