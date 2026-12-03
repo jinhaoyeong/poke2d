@@ -7,69 +7,12 @@
     'use strict';
     const { rng, lerp, clamp, makeCanvas, threshold, wrap, circle, TAU } = SK;
     const T = SK.TREES, LM = SK.LANDMARKS;
-    const { box, poly, pline, glow, windmillBlades, lighthouseBeam, chimneySmoke, flame } = SK.draw;
+    const { box, poly, pline, glow, flame } = SK.draw;
     const R = Math.round;
     const ell = (g, x, y, rx, ry, c) => { g.fillStyle = c; SK.ellipse(g, x, y, rx, ry); };
 
     // ---------------------------------------------------------------- new pieces (g, x, baseY, size, rng, palette)
     const JD = {
-        barn(g, x, y, s) {
-            const w = s * 1.1, h = s * 0.55, x0 = x - w / 2, top = y - h;
-            box(g, x0, top, w, h + 2, '#c8402a');
-            box(g, x0 + w * 0.82, top, w * 0.18, h + 2, '#a0301e');
-            poly(g, [[x0 - 2, top + 1], [x0 + w * 0.12, top - s * 0.22], [x, top - s * 0.36], [x0 + w * 0.88, top - s * 0.22], [x0 + w + 2, top + 1]], '#5a3a3a');
-            poly(g, [[x, top - s * 0.36], [x0 + w * 0.88, top - s * 0.22], [x0 + w + 2, top + 1], [x, top + 1]], '#462a2a');
-            box(g, x0, top, w, 1, '#f4efe2');
-            const dw = w * 0.32, dh = h * 0.72;
-            box(g, x - dw / 2, y - dh, dw, dh + 2, '#f4efe2');
-            box(g, x - dw / 2 + 1, y - dh + 1, dw - 2, dh + 1, '#a0301e');
-            pline(g, x - dw / 2 + 1, y - dh + 1, x + dw / 2 - 2, y + 1, '#f4efe2');
-            pline(g, x + dw / 2 - 2, y - dh + 1, x - dw / 2 + 1, y + 1, '#f4efe2');
-            box(g, x - s * 0.08, top - s * 0.19, s * 0.16, s * 0.12, '#f4efe2');
-            box(g, x - s * 0.06, top - s * 0.17, s * 0.12, s * 0.08, '#3a2418');
-        },
-        lab(g, x, y, s) {
-            const w = s * 1.5, h = s * 0.5, x0 = x - w / 2, top = y - h;
-            box(g, x0, top, w, h + 2, '#f4f2ec');
-            box(g, x0 + w * 0.86, top, w * 0.14, h + 2, '#d8d4cc');
-            const w2 = w * 0.45, h2 = s * 0.22;
-            box(g, x0 + w * 0.1, top - 3 - h2, w2, h2, '#ecebe4');
-            box(g, x0 + w * 0.1 - 1, top - 5 - h2, w2 + 2, 2, '#5a7a9a');
-            box(g, x0 + w * 0.14, top - h2, w2 * 0.9, s * 0.07, '#3a5a8a');
-            box(g, x0 - 2, top - 3, w + 4, 3, '#5a7a9a');
-            box(g, x0 - 2, top - 3, w + 4, 1, '#7a9aba');
-            for (let i = 0; i < 4; i++) {
-                const wx = x0 + w * 0.06 + i * w * 0.22;
-                if (i === 2) continue;
-                box(g, wx, top + h * 0.22, w * 0.15, h * 0.32, '#9fd8ff');
-                box(g, wx, top + h * 0.22, w * 0.15, 1, '#ffffff');
-            }
-            box(g, x0 + w * 0.5, y - h * 0.62, w * 0.16, h * 0.62 + 2, '#7a9aba');
-            box(g, x0 + w * 0.58 - 0.5, y - h * 0.62, 1, h * 0.62 + 2, '#4a6a8a');
-            const dx = x0 + w * 0.78, dy = top - 3;
-            pline(g, dx, dy, dx, dy - s * 0.12, '#8a8a94');
-            g.fillStyle = '#d8dce4';
-            g.beginPath(); g.ellipse(dx - 1, dy - s * 0.17, s * 0.1, s * 0.05, -0.6, 0, TAU); g.fill();
-            box(g, dx - 1, dy - s * 0.18, 2, 2, '#8a8a94');
-        },
-        center(g, x, y, s) {
-            const w = s * 1.3, h = s * 0.55, x0 = x - w / 2, top = y - h;
-            box(g, x0, top, w, h + 2, '#f6f2ea');
-            box(g, x0 + w * 0.86, top, w * 0.14, h + 2, '#dcd6ca');
-            box(g, x0 - 2, top - s * 0.17, w + 4, s * 0.17, '#e0483a');
-            box(g, x0 - 2, top - s * 0.17, w + 4, 1, '#ff7a6a');
-            box(g, x0 - 2, top - 1, w + 4, 1, '#a8301e');
-            const br = Math.max(2, s * 0.06), bx = x, by = top - s * 0.085;
-            g.fillStyle = '#3a3a44'; circle(g, bx, by, br + 1);
-            g.fillStyle = '#ffffff'; circle(g, bx, by, br);
-            g.fillStyle = '#e0483a'; g.beginPath(); g.arc(bx, by, br, Math.PI, 0); g.fill();
-            box(g, bx - br, by - 0.5, br * 2, 1, '#3a3a44');
-            g.fillStyle = '#ffffff'; circle(g, bx, by, 1.2);
-            box(g, x - w * 0.13, y - h * 0.6, w * 0.26, h * 0.6 + 2, '#7ac8f0');
-            box(g, x - 0.5, y - h * 0.6, 1, h * 0.6 + 2, '#4a8ab0');
-            box(g, x0 + w * 0.07, top + h * 0.25, w * 0.18, h * 0.3, '#9fd8ff');
-            box(g, x0 + w * 0.75, top + h * 0.25, w * 0.18, h * 0.3, '#9fd8ff');
-        },
         mailbox(g, x, y, s) {
             box(g, x - 0.5, y - s * 0.6, 1.5, s * 0.6 + 2, '#6a4a2a');
             box(g, x - s * 0.22, y - s * 0.85, s * 0.44, s * 0.26, '#3a6ad0');
@@ -110,20 +53,6 @@
                 box(g, x - bw / 2 + i, yy - 5, 2, 1, '#7a5432');
             }
         },
-        lookout(g, x, y, s) {
-            const h = s, w = s * 0.42;
-            pline(g, x - w * 0.5, y + 1, x - w * 0.32, y - h * 0.62, '#6a4a2a', 2);
-            pline(g, x + w * 0.5, y + 1, x + w * 0.32, y - h * 0.62, '#6a4a2a', 2);
-            pline(g, x - w * 0.45, y - h * 0.1, x + w * 0.38, y - h * 0.5, '#5a3a22');
-            pline(g, x + w * 0.45, y - h * 0.1, x - w * 0.38, y - h * 0.5, '#5a3a22');
-            const cw = w * 1.3, ch = h * 0.24, ct = y - h * 0.62 - ch;
-            box(g, x - cw / 2, ct, cw, ch, '#8a5a34');
-            box(g, x - cw / 2 + 2, ct + 2, cw - 4, ch * 0.42, '#3a4a5a');
-            box(g, x - cw / 2 - 2, y - h * 0.62, cw + 4, 2, '#5a3a22');
-            poly(g, [[x - cw / 2 - 3, ct + 1], [x, ct - s * 0.18], [x + cw / 2 + 3, ct + 1]], '#3f7a3a');
-            box(g, x + cw / 2 - 1, ct - s * 0.32, 1, s * 0.2, '#5a3a22');
-            poly(g, [[x + cw / 2, ct - s * 0.32], [x + cw / 2 + s * 0.14, ct - s * 0.28], [x + cw / 2, ct - s * 0.24]], '#e8483a');
-        },
         lantern(g, x, y, s) {
             box(g, x - s * 0.18, y - s * 0.12, s * 0.36, s * 0.12 + 2, '#8a8a80');
             box(g, x - s * 0.06, y - s * 0.5, s * 0.12, s * 0.4, '#a8a89c');
@@ -150,16 +79,6 @@
             box(g, ex + w1 / 2 - 1, ey - 4, 1, 4, '#5a3a22');
             poly(g, [[ex + w1, ey + 2], [ex + w1 + s * 0.28, ey + 2], [ex + w1 + s * 0.22, ey + 5], [ex + w1 + s * 0.06, ey + 5]], '#e8483a');
             box(g, ex + w1, ey + 2, s * 0.28, 1, '#ffffff');
-        },
-        hut(g, x, y, s) {
-            const w = s * 0.8, h = s * 0.45, x0 = x - w / 2, top = y - h;
-            for (let i = 0; i < w; i += 2) box(g, x0 + i, top, 2, h + 2, (i / 2) % 2 ? '#c89a5a' : '#b0844a');
-            box(g, x0 + w * 0.28, top + h * 0.28, w * 0.44, h * 0.3, '#3a2a1a');
-            box(g, x0 + w * 0.24, top + h * 0.58, w * 0.52, 2, '#8a5a34');
-            poly(g, [[x0 - 4, top + 2], [x, top - s * 0.3], [x0 + w + 4, top + 2]], '#d8b860');
-            for (let i = 0; i < w + 8; i += 2) box(g, x0 - 4 + i, top + 1, 1, 3, '#b8983e');
-            ell(g, x0 + w + 3, y - s * 0.22, 1.6, s * 0.22, '#ff7a5a');
-            ell(g, x0 + w + 7, y - s * 0.2, 1.6, s * 0.2, '#3ab0e8');
         },
         tidepool(g, x, y, s, r) {
             const rk = { dark: '#5a6a74', mid: '#8a9aa4' };
@@ -202,22 +121,6 @@
             pline(g, x - s * 0.18, y - s * 0.3, x - s * 0.42, y - s * 0.42, '#efe6d2', 2);
             pline(g, x + s * 0.18, y - s * 0.3, x + s * 0.42, y - s * 0.42, '#efe6d2', 2);
         },
-        stormtower(g, x, y, s) {
-            const h = s * 1.3, w = s * 0.36, c = '#4a5058', c2 = '#5e646c';
-            pline(g, x - w / 2, y + 1, x - w * 0.12, y - h, c, 2);
-            pline(g, x + w / 2, y + 1, x + w * 0.12, y - h, c, 2);
-            for (let k = 0.06; k < 0.9; k += 0.12) {
-                const y0 = y - h * k, y1 = y - h * (k + 0.12);
-                const h0 = lerp(w / 2, w * 0.12, k), h1 = lerp(w / 2, w * 0.12, k + 0.12);
-                pline(g, x - h0, y0, x + h1, y1, c2);
-                pline(g, x + h0, y0, x - h1, y1, c2);
-                box(g, x - h0, y0, h0 * 2, 1, c);
-            }
-            box(g, x - w * 0.3, y - h - s * 0.1, w * 0.6, s * 0.1, '#6a7078');
-            box(g, x - w * 0.3, y - h - s * 0.1, w * 0.6, 1, '#8a9098');
-            box(g, x - 0.5, y - h - s * 0.34, 1, s * 0.24, '#9aa0a8');
-            box(g, x - 3, y - h - s * 0.06, 6, 2, '#2a3038');
-        },
         boardwalk(g, x, y, s) {
             const w = s * 1.4;
             ell(g, x, y - 1, w * 0.55, s * 0.08, '#4a5a4a');
@@ -225,21 +128,6 @@
             for (let i = 0; i <= w; i += w / 4) box(g, x - w / 2 + i, y - s * 0.16, 1, s * 0.16 + 2, '#3a3020');
             box(g, x - w / 2, y - s * 0.3, w, 1, '#6a5a3a');
             for (let i = 0; i <= w; i += w / 6) box(g, x - w / 2 + i, y - s * 0.3, 1, s * 0.14, '#5a4a30');
-        },
-        machine(g, x, y, s) {
-            box(g, x - s * 0.5, y - s * 0.38, s, s * 0.38 + 2, '#6a6a5a');
-            box(g, x - s * 0.5, y - s * 0.38, s, 1, '#8a8a78');
-            box(g, x + s * 0.3, y - s * 0.38, s * 0.2, s * 0.38 + 2, '#55554a');
-            for (let k = 0; k < 4; k++) box(g, x - s * 0.44 + k * s * 0.24, y - s * 0.34, 1, 1, '#4a4a3e');
-            box(g, x - s * 0.36, y - s * 0.28, s * 0.26, s * 0.14, '#1e2a1e');
-            box(g, x + s * 0.02, y - s * 0.62, s * 0.08, s * 0.24, '#5a5a4e');
-            g.fillStyle = '#7a6a4a'; circle(g, x - s * 0.62, y - s * 0.2, s * 0.18);
-            g.fillStyle = '#5a4a30'; circle(g, x - s * 0.62, y - s * 0.2, s * 0.07);
-            for (let k = 0; k < 8; k++) {
-                const a = (k / 8) * TAU;
-                box(g, x - s * 0.62 + Math.cos(a) * s * 0.2 - 1, y - s * 0.2 + Math.sin(a) * s * 0.2 - 1, 2, 2, '#7a6a4a');
-            }
-            ell(g, x, y + 1, s * 0.8, s * 0.07, '#4a4030');
         },
         lake(g, x, y, s, r) {
             const rx = s * 1.25, ry = s * 0.2, cy = y - ry - 1;
@@ -253,15 +141,6 @@
             ell(g, x + rx * 0.35, cy + ry * 0.2, 3, 1.2, '#2a5a8a');
             box(g, x + rx * 0.35 + 4, cy + ry * 0.2 - 6, 1, 6, '#6a4a2a');
             box(g, x + rx * 0.35 + 2, cy + ry * 0.2 - 8, 5, 3, '#c89a5a');
-        },
-        igloo(g, x, y, s) {
-            g.fillStyle = '#e6eef8';
-            g.beginPath(); g.ellipse(x, y + 1, s * 0.55, s * 0.45, 0, Math.PI, 0); g.fill();
-            g.fillStyle = '#c8d6e8';
-            g.beginPath(); g.ellipse(x + s * 0.1, y + 1, s * 0.45, s * 0.38, 0, Math.PI * 1.5, 0); g.fill();
-            for (let k = 1; k < 4; k++) box(g, x - s * 0.5 + k * 1.5, y - k * s * 0.11, s - k * 3, 1, '#b4c4d8');
-            g.fillStyle = '#3a4a6a';
-            g.beginPath(); g.ellipse(x - s * 0.1, y + 1, s * 0.13, s * 0.17, 0, Math.PI, 0); g.fill();
         },
         flags(g, x, y, s) {
             const cols = ['#e8483a', '#ffd23a', '#3aa0e8', '#4ac060', '#ffffff'];
@@ -315,29 +194,16 @@
             T.crystal(g, x + s * 0.48, y + 2, s * 0.34, rng(9), { dark: '#3fa8d0', light: '#c8f8ff' });
         }
     };
-    const draw = kind => JD[kind] || LM[kind] || T[kind];
+    const BLD = SK.BUILDINGS, BANIM = SK.BUILDING_ANIMS;
+    const draw = kind => BLD[kind] || JD[kind] || LM[kind] || T[kind];
 
     // glows that light up after dark: [dx, dy, radius, color] in units of the piece size
     const WARM = '#ffcf70';
     const LIGHTS = {
-        house: [[-0.31, -0.34, 0.3, WARM], [0.31, -0.34, 0.3, WARM]],
-        cabin: [[-0.25, -0.27, 0.35, WARM]],
-        center: [[0, -0.18, 0.45, '#fff2c8'], [-0.43, -0.33, 0.3, WARM], [0.43, -0.33, 0.3, WARM]],
-        lab: [[-0.52, -0.31, 0.3, '#e8f4ff'], [-0.19, -0.31, 0.3, '#e8f4ff'], [0.47, -0.31, 0.3, '#e8f4ff']],
-        barn: [[0, -0.66, 0.25, WARM]],
-        windmill: [[0, -0.62, 0.2, WARM]],
         lamp: [[0, -1.05, 0.7, '#ffd890']],
         campfire: [[0, -0.2, 1.4, '#ffb060']],
         lantern: [[0, -0.6, 0.6, '#ffd070']],
-        lookout: [[0, -0.74, 0.4, WARM]],
-        hut: [[0, -0.28, 0.4, WARM]],
-        stilthut: [[-0.28, -0.57, 0.35, WARM]],
-        lighthouse: [[0, -1.14, 0.5, '#fff2a8']],
-        stormtower: [],
-        machine: [[-0.23, -0.21, 0.4, '#7aff9a']],
         stones: [[0, -0.22, 0.9, '#bfe8ff']],
-        igloo: [[-0.1, -0.08, 0.4, WARM]],
-        village: [[-0.6, -0.25, 0.3, WARM], [0, -0.25, 0.3, WARM], [0.6, -0.25, 0.3, WARM]],
         minebeam: [[0, -0.82, 0.8, '#ffc870']],
         glowshroom: [[0, -0.3, 0.7, '#7ff0ff']],
         crystal: [[0, -0.5, 0.9, null]],
@@ -346,22 +212,11 @@
     };
     // moving parts: (g, x, baseY, size, S, piece)
     const ANIMS = {
-        windmill: (g, x, y, s, S) => windmillBlades(g, x, y, s, S),
-        lighthouse: (g, x, y, s, S) => lighthouseBeam(g, x, y, s, S),
         campfire: (g, x, y, s, S) => flame(g, x, y, s * 0.5, S),
-        house: (g, x, y, s, S, pc) => { if (pc.smoke) chimneySmoke(g, x + s * 0.235, y - s * 0.97, S, '#eef2f8'); },
-        cabin: (g, x, y, s, S) => chimneySmoke(g, x + s * 0.235, y - s * 0.9, S),
-        stormtower: (g, x, y, s, S) => {
-            const on = Math.sin(S.t * 3.2) > 0.2;
-            const bx = x, by = y - s * 1.3 - s * 0.34;
-            box(g, bx - 1, by - 1, 2, 2, on ? '#ff5a4a' : '#7a2a24');
-            if (on) glow(g, bx, by, 8, '#ff5a4a', 0.5);
-        },
         stones: (g, x, y, s, S) => glow(g, x, y - s * 0.22, s * 0.7, '#bfe8ff', 0.18 + 0.1 * Math.sin(S.t * 1.4)),
         prism: (g, x, y, s, S) => glow(g, x, y - s * 0.6, s * 1.1, '#c890ff', 0.22 + 0.1 * Math.sin(S.t * 1.8)),
-        machine: (g, x, y, s, S) => { if (Math.floor(S.t * 2) % 2) box(g, x - s * 0.32, y - s * 0.24, 2, 2, '#7aff9a'); },
         pond: (g, x, y, s, S, pc) => {
-            if (!pc.fireflies) return;
+            if (!pc.extra.fireflies) return;
             const n = SK.DayCycle ? SK.DayCycle.lightK(S) : 1;
             if (n < 0.1) return;
             for (let k = 0; k < 6; k++) {
@@ -380,55 +235,55 @@
     const FOREST_T = { trunk: '#4a3a2a', dark: '#2f6a32', mid: '#3f8040', light: '#58a050', berry: '#7fb0ff' };
     const ROCK_C = { dark: '#8a3e2a', mid: '#c8664a' };
     const PINE_S = { trunk: '#5a4632', dark: '#2f5a4a', mid: '#3f7060', snow: '#f4f8ff' };
-    const NIGHT_HOUSE = { wall: '#3a4470', wallDark: '#2a3258', roof: '#4e2c56', roofDark: '#3a1e42', chimney: '#2a3258', door: '#1a2040', window: '#ffd86a' };
+    const NIGHT_HOUSE = { wall: '#4a5280', wallDark: '#323a62', roof: '#5a3460', chimney: '#3a3a58', door: '#2a2440', window: '#ffd86a', trim: '#8a90b8', stone: '#3a3e58', bush: { dark: '#14302e', mid: '#1e4440' } };
     const PLACES = {
         meadow: [
-            { name: "Oak's Lab", items: [['lab', 0.02, 0.45, 0.26], ['sign', -0.3, 0.9, 0.08, { board: '#e0c080' }], ['flowerbed', -0.24, 0.62, 0.14], ['round', 0.34, 0.22, 0.24, TREE_G], ['mailbox', 0.27, 0.82, 0.08], ['fence', -0.42, 0.75, 0.07], ['fence', 0.43, 0.8, 0.07]] },
-            { name: 'Lumen Town', items: [['house', -0.3, 0.4, 0.2, {}, { smoke: true }], ['center', 0.04, 0.5, 0.21], ['house', 0.36, 0.3, 0.18, { roof: '#3a7ad0', roofDark: '#2a5aa0' }, { smoke: true }], ['lamp', -0.12, 0.88, 0.12], ['lamp', 0.22, 0.88, 0.12], ['flowerbed', 0.2, 0.62, 0.1], ['mailbox', -0.42, 0.8, 0.08]] },
+            { name: "Oak's Lab", items: [['round', -0.44, 0.14, 0.3, TREE_G], ['round', 0.5, 0.1, 0.28, TREE_G], ['lab', 0.02, 0.24, 0.36], ['flowerbed', -0.18, 0.7, 0.12], ['flowerbed', 0.3, 0.72, 0.12], ['mailbox', 0.2, 0.86, 0.08], ['sign', -0.34, 0.9, 0.08, { board: '#e0c080' }], ['fence', -0.46, 0.8, 0.07], ['fence', 0.45, 0.82, 0.07]] },
+            { name: 'Lumen Town', items: [['house', -0.14, 0.05, 0.26, { roof: '#e08a2a', wall: '#f2e2c6', shutter: '#8a5a34' }, { smoke: true, noPath: true }], ['house', -0.4, 0.3, 0.3, { shutter: '#3a7a5a' }, { smoke: true }], ['center', 0.06, 0.4, 0.32], ['mart', 0.44, 0.24, 0.3], ['lamp', -0.18, 0.88, 0.12], ['lamp', 0.26, 0.88, 0.12], ['flowerbed', 0.3, 0.74, 0.1], ['mailbox', -0.48, 0.84, 0.08]] },
             { name: 'Wildflower Fields', items: [['sunflowers', -0.36, 0.7, 0.1], ['flowerbed', -0.12, 0.4, 0.2], ['round', 0.12, 0.2, 0.3, TREE_G], ['sunflowers', 0.3, 0.55, 0.11], ['flowerbed', 0.38, 0.82, 0.14], ['sign', -0.02, 0.9, 0.08], ['bush', -0.45, 0.35, 0.12, BUSH_B]] },
-            { name: 'Windmill Farm', items: [['windmill', -0.22, 0.32, 0.3], ['barn', 0.18, 0.42, 0.24], ['hay', -0.02, 0.75, 0.08], ['hay', 0.4, 0.8, 0.09], ['fence', -0.4, 0.82, 0.07], ['fence', -0.3, 0.82, 0.07], ['fence', 0.3, 0.9, 0.07], ['sunflowers', 0.45, 0.55, 0.08]] },
+            { name: 'Windmill Farm', items: [['windmill', -0.26, 0.18, 0.44], ['barn', 0.18, 0.3, 0.36], ['hay', -0.04, 0.72, 0.08], ['hay', 0.44, 0.8, 0.09], ['fence', -0.42, 0.82, 0.07], ['fence', -0.32, 0.82, 0.07], ['fence', 0.36, 0.9, 0.07], ['sunflowers', 0.5, 0.55, 0.08]] },
             { name: 'Lumen Pond', items: [['pond', 0.0, 0.55, 0.3], ['cattails', -0.28, 0.6, 0.1], ['cattails', 0.28, 0.66, 0.09], ['log', 0.2, 0.85, 0.08], ['round', -0.38, 0.2, 0.26, TREE_G], ['beehive', 0.42, 0.25, 0.24], ['sign', -0.1, 0.92, 0.08]] }
         ],
         forest: [
             { name: 'Old Woods', items: [['stump', -0.3, 0.7, 0.1], ['log', 0.05, 0.8, 0.1], ['mushroom', -0.12, 0.6, 0.08, { cap: '#d8403a' }], ['mushroom', -0.08, 0.62, 0.06, { cap: '#e0a030' }], ['round', 0.3, 0.3, 0.32, FOREST_T], ['bush', -0.45, 0.4, 0.14, FOREST_T], ['sign', 0.4, 0.9, 0.08]] },
-            { name: 'Ranger Station', items: [['lookout', -0.18, 0.35, 0.34], ['cabin', 0.18, 0.45, 0.2, {}, {}], ['crate', 0.38, 0.8, 0.07], ['barrel', 0.44, 0.78, 0.07], ['sign', -0.4, 0.9, 0.08, { board: '#d0a060' }], ['stump', 0.02, 0.85, 0.08]] },
-            { name: 'Shrine Gate', items: [['gate', 0.0, 0.4, 0.3, { red: '#c8402a', dark: '#8a2a1c' }], ['lantern', -0.26, 0.7, 0.12], ['lantern', 0.26, 0.7, 0.12], ['round', -0.45, 0.25, 0.3, FOREST_T], ['round', 0.45, 0.25, 0.3, FOREST_T]] },
+            { name: 'Ranger Station', items: [['lookout', -0.22, 0.2, 0.5], ['cabin', 0.2, 0.32, 0.32], ['crate', 0.42, 0.8, 0.07], ['barrel', 0.48, 0.78, 0.07], ['sign', -0.42, 0.9, 0.08, { board: '#d0a060' }], ['stump', 0.0, 0.86, 0.08]] },
+            { name: 'Shrine Gate', items: [['round', -0.45, 0.2, 0.32, FOREST_T], ['round', 0.45, 0.2, 0.32, FOREST_T], ['shrine', 0.02, 0.1, 0.36], ['gate', 0.0, 0.56, 0.36, { red: '#c8402a', dark: '#8a2a1c' }, { noPath: true }], ['lantern', -0.24, 0.72, 0.12], ['lantern', 0.24, 0.72, 0.12]] },
             { name: 'Mossy Creek', items: [['bridge', 0.0, 0.62, 0.28], ['rock', -0.3, 0.7, 0.1, { dark: '#5a6a5a', mid: '#7a8a76' }], ['rock', 0.28, 0.78, 0.08, { dark: '#5a6a5a', mid: '#7a8a76' }], ['bush', -0.42, 0.35, 0.14, FOREST_T], ['log', 0.4, 0.85, 0.08]] },
             { name: 'Berry Grove', items: [['bush', -0.34, 0.5, 0.16, { dark: '#2f6a2c', mid: '#46883c', berry: '#ff5a8a' }], ['bush', -0.1, 0.35, 0.18, { dark: '#2f6a2c', mid: '#46883c', berry: '#7fb0ff' }], ['beehive', 0.18, 0.25, 0.3], ['bush', 0.38, 0.55, 0.15, { dark: '#2f6a2c', mid: '#46883c', berry: '#ffd84a' }], ['mushroom', 0.05, 0.8, 0.07, { cap: '#d8403a' }]] }
         ],
         coast: [
             { name: 'Sunny Beach', items: [['umbrella', -0.3, 0.5, 0.11, { a: '#e8483a', b: '#ffffff', towel: '#4ab0e8' }], ['sandcastle', -0.05, 0.75, 0.09], ['umbrella', 0.22, 0.4, 0.1, { a: '#3a7ad0', b: '#ffffff', towel: '#ffd23a' }], ['palm', 0.42, 0.3, 0.3, { trunk: '#8a6a42', trunkLight: '#a8865a', dark: '#2f8a4a', mid: '#4aa860', nut: '#6a4a2a' }]] },
             { name: 'Fishing Pier', items: [['pier', 0.05, 0.0, 0.3], ['barrel', -0.3, 0.6, 0.08], ['crate', -0.22, 0.7, 0.08], ['sign', 0.32, 0.85, 0.08], ['barrel', 0.38, 0.55, 0.07]] },
-            { name: 'Azure Lighthouse', items: [['rock', -0.02, 0.15, 0.22, { dark: '#5a6a74', mid: '#8a9aa4' }], ['lighthouse', 0.0, 0.2, 0.42], ['rock', -0.32, 0.6, 0.1, { dark: '#5a6a74', mid: '#8a9aa4' }], ['sign', 0.3, 0.88, 0.08]] },
+            { name: 'Azure Lighthouse', items: [['rock', -0.02, 0.15, 0.22, { dark: '#5a6a74', mid: '#8a9aa4' }], ['lighthouse', 0.04, 0.2, 0.5, {}, { noPath: true }], ['rock', -0.32, 0.6, 0.1, { dark: '#5a6a74', mid: '#8a9aa4' }], ['sign', 0.3, 0.88, 0.08]] },
             { name: 'Tide Pools', items: [['tidepool', -0.2, 0.45, 0.22], ['tidepool', 0.25, 0.7, 0.18], ['rock', 0.45, 0.3, 0.12, { dark: '#5a6a74', mid: '#8a9aa4' }]] },
-            { name: 'Surf Shack', items: [['hut', -0.05, 0.4, 0.24], ['palm', -0.38, 0.3, 0.3, { trunk: '#8a6a42', trunkLight: '#a8865a', dark: '#2f8a4a', mid: '#4aa860', nut: '#6a4a2a' }], ['umbrella', 0.3, 0.6, 0.1, { a: '#ffd23a', b: '#ffffff', towel: '#e8483a' }], ['lamp', 0.16, 0.85, 0.11]] }
+            { name: 'Surf Shack', items: [['hut', -0.05, 0.4, 0.32], ['palm', -0.38, 0.3, 0.3, { trunk: '#8a6a42', trunkLight: '#a8865a', dark: '#2f8a4a', mid: '#4aa860', nut: '#6a4a2a' }], ['umbrella', 0.3, 0.6, 0.1, { a: '#ffd23a', b: '#ffffff', towel: '#e8483a' }], ['lamp', 0.16, 0.85, 0.11]] }
         ],
         canyon: [
             { name: 'Dusty Trail', items: [['cactus', -0.32, 0.55, 0.16, { dark: '#3f6a3a', light: '#5a8a4a' }], ['bones', -0.05, 0.85, 0.08], ['rock', 0.18, 0.45, 0.14, ROCK_C], ['cactus', 0.38, 0.3, 0.2, { dark: '#3f6a3a', light: '#5a8a4a' }], ['sign', 0.05, 0.92, 0.08, { board: '#e0a868', post: '#6a3a22' }]] },
             { name: 'Glyph Cliffs', items: [['tablet', -0.12, 0.4, 0.26], ['tablet', 0.16, 0.5, 0.18], ['hoodoo', 0.42, 0.25, 0.3], ['rock', -0.4, 0.7, 0.1, ROCK_C]] },
             { name: 'Prism Ruins', items: [['ruins', 0.0, 0.4, 0.28], ['pillar', -0.38, 0.75, 0.14, { stone: '#d8a878', hi: '#f0c898', dark: '#a07650' }], ['pillar', 0.36, 0.8, 0.1, { stone: '#d8a878', hi: '#f0c898', dark: '#a07650' }], ['tablet', 0.24, 0.3, 0.16]] },
             { name: 'Hoodoo Pass', items: [['hoodoo', -0.3, 0.3, 0.34], ['hoodoo', 0.05, 0.45, 0.26], ['hoodoo', 0.34, 0.2, 0.4], ['cactus', 0.18, 0.8, 0.12, { dark: '#3f6a3a', light: '#5a8a4a' }]] },
-            { name: 'Canyon Camp', items: [['tent', -0.2, 0.45, 0.16], ['campfire', 0.02, 0.7, 0.1], ['barrel', 0.2, 0.6, 0.08], ['crate', 0.27, 0.62, 0.08], ['minecart', 0.42, 0.4, 0.12], ['sign', -0.42, 0.88, 0.08, { board: '#e0a868', post: '#6a3a22' }]] }
+            { name: 'Canyon Camp', items: [['tent', -0.2, 0.42, 0.22], ['campfire', 0.04, 0.7, 0.1], ['barrel', 0.2, 0.6, 0.08], ['crate', 0.27, 0.62, 0.08], ['minecart', 0.42, 0.4, 0.12], ['sign', -0.42, 0.88, 0.08, { board: '#e0a868', post: '#6a3a22' }]] }
         ],
         marsh: [
             { name: 'Reed Beds', items: [['cattails', -0.35, 0.6, 0.12], ['lilypads', -0.12, 0.45, 0.14], ['cattails', 0.05, 0.75, 0.1], ['willow', 0.3, 0.25, 0.32, { trunk: '#4a4030', dark: '#4a6a4a', mid: '#5a7a58' }], ['stump', 0.42, 0.8, 0.08, { bark: '#4a4030', top: '#8a7a5a', ring: '#6a5a40' }]] },
-            { name: 'Stilt Village', items: [['stilthut', -0.25, 0.4, 0.22], ['stilthut', 0.15, 0.3, 0.18], ['boardwalk', -0.04, 0.72, 0.16], ['lamp', 0.36, 0.85, 0.11, { post: '#2a2a30' }], ['cattails', 0.44, 0.6, 0.1]] },
-            { name: 'Storm Tower', items: [['stormtower', 0.02, 0.3, 0.36], ['machine', -0.32, 0.65, 0.12], ['sign', 0.3, 0.88, 0.08], ['cattails', 0.4, 0.55, 0.1]] },
+            { name: 'Stilt Village', items: [['stilthut', 0.2, 0.18, 0.26], ['stilthut', -0.24, 0.36, 0.32], ['boardwalk', -0.04, 0.72, 0.16], ['lamp', 0.36, 0.85, 0.11, { post: '#2a2a30' }], ['cattails', 0.44, 0.6, 0.1]] },
+            { name: 'Storm Tower', items: [['stormtower', -0.08, 0.22, 0.42], ['sign', 0.34, 0.88, 0.08], ['cattails', 0.44, 0.55, 0.1], ['cattails', -0.42, 0.6, 0.1]] },
             { name: 'Old Boardwalk', items: [['boardwalk', -0.15, 0.55, 0.22], ['willow', -0.42, 0.25, 0.3, { trunk: '#4a4030', dark: '#4a6a4a', mid: '#5a7a58' }], ['lilypads', 0.2, 0.45, 0.14], ['lamp', 0.1, 0.88, 0.11, { post: '#2a2a30' }]] },
-            { name: 'Humming Machine', items: [['machine', 0.0, 0.5, 0.24], ['crate', -0.3, 0.75, 0.08], ['barrel', 0.3, 0.7, 0.08], ['cattails', 0.42, 0.55, 0.1], ['cattails', -0.42, 0.6, 0.1]] }
+            { name: 'Humming Machine', items: [['machine', 0.0, 0.4, 0.34], ['crate', -0.3, 0.75, 0.08], ['barrel', 0.3, 0.7, 0.08], ['cattails', 0.42, 0.55, 0.1], ['cattails', -0.42, 0.6, 0.1]] }
         ],
         snow: [
             { name: 'Snowfields', items: [['snowman', -0.2, 0.7, 0.12], ['pine', -0.42, 0.3, 0.3, PINE_S], ['pine', 0.3, 0.2, 0.34, PINE_S], ['sign', 0.1, 0.9, 0.08, { board: '#c89a5a' }]] },
-            { name: 'Ski Lodge', items: [['cabin', -0.18, 0.4, 0.22], ['cabin', 0.2, 0.3, 0.17], ['fence', -0.4, 0.85, 0.07, { post: '#6a4a2a', rail: '#8a6a42', hi: '#f8fbff' }], ['lamp', 0.02, 0.88, 0.11], ['pine', 0.44, 0.25, 0.28, PINE_S]] },
+            { name: 'Ski Lodge', items: [['pine', 0.48, 0.16, 0.3, PINE_S], ['lodge', -0.14, 0.26, 0.44], ['cabin', 0.27, 0.2, 0.3, { snow: true }], ['fence', -0.44, 0.85, 0.07, { post: '#6a4a2a', rail: '#8a6a42', hi: '#f8fbff' }], ['lamp', 0.06, 0.88, 0.11]] },
             { name: 'Frozen Lake', items: [['lake', 0.0, 0.5, 0.3], ['pine', -0.42, 0.25, 0.3, PINE_S], ['snowman', 0.38, 0.8, 0.1]] },
             { name: 'Ice Spires', items: [['crystal', -0.25, 0.4, 0.22, { dark: '#7ab8e0', light: '#e8f8ff', glow: '#bfe8ff' }], ['crystal', 0.05, 0.25, 0.3, { dark: '#6aa8d8', light: '#e0f4ff', glow: '#bfe8ff' }], ['crystal', 0.32, 0.6, 0.16, { dark: '#7ab8e0', light: '#e8f8ff', glow: '#bfe8ff' }]] },
-            { name: 'Summit Shrine', items: [['flags', -0.05, 0.4, 0.24], ['igloo', 0.32, 0.55, 0.18], ['pine', -0.4, 0.3, 0.3, PINE_S], ['lantern', 0.12, 0.8, 0.11]] }
+            { name: 'Summit Shrine', items: [['pine', -0.42, 0.24, 0.32, PINE_S], ['shrine', -0.08, 0.16, 0.32, { wood: '#8e5a4a', roof: '#4a5a6a', stone: '#a8b0ba', snow: true }], ['flags', 0.16, 0.42, 0.2], ['igloo', 0.38, 0.5, 0.24], ['lantern', 0.1, 0.8, 0.11]] }
         ],
         night: [
             { name: 'Moonlit Path', items: [['lamp', -0.3, 0.85, 0.12, { post: '#2a2a36' }], ['lamp', 0.22, 0.85, 0.12, { post: '#2a2a36' }], ['fence', -0.05, 0.75, 0.07, { post: '#2a2a30', rail: '#3a3a44', hi: '#5a5a6a' }], ['round', 0.4, 0.25, 0.28, { trunk: '#1a1a24', dark: '#0e2228', mid: '#163238', light: '#22464c' }]] },
-            { name: 'Starlight Camp', items: [['tent', -0.22, 0.45, 0.16, { tent: '#3a5aa0', dark: '#2a4080' }], ['campfire', 0.0, 0.72, 0.1], ['tent', 0.22, 0.35, 0.14], ['log', 0.12, 0.85, 0.08]] },
+            { name: 'Starlight Camp', items: [['tent', -0.22, 0.42, 0.22, { tent: '#3a5aa0', dark: '#2a4080' }], ['campfire', 0.02, 0.72, 0.1], ['tent', 0.24, 0.3, 0.19], ['log', 0.12, 0.85, 0.08]] },
             { name: 'Moonstone Circle', items: [['stones', 0.0, 0.45, 0.3]] },
-            { name: 'Bell Village', items: [['house', -0.28, 0.4, 0.2, NIGHT_HOUSE, { smoke: true }], ['house', 0.1, 0.3, 0.17, NIGHT_HOUSE], ['lamp', -0.05, 0.86, 0.12], ['lamp', 0.36, 0.86, 0.12], ['house', 0.42, 0.45, 0.16, NIGHT_HOUSE]] },
+            { name: 'Bell Village', items: [['house', 0.08, 0.08, 0.26, NIGHT_HOUSE], ['house', -0.32, 0.34, 0.3, NIGHT_HOUSE, { smoke: true }], ['house', 0.42, 0.3, 0.28, { ...NIGHT_HOUSE, roof: '#2c4a5a' }, { smoke: true }], ['lamp', -0.08, 0.86, 0.12], ['lamp', 0.24, 0.86, 0.12]] },
             { name: 'Firefly Pond', items: [['pond', 0.0, 0.55, 0.3, { rim: '#1e3a3a', deep: '#14284a', shallow: '#1e3a64', shine: '#6a88c0' }, { fireflies: true }], ['cattails', -0.3, 0.62, 0.1, { stem: '#1a3a2a' }], ['round', 0.38, 0.22, 0.26, { trunk: '#1a1a24', dark: '#0e2228', mid: '#163238', light: '#22464c' }]] }
         ],
         cave: [
@@ -440,6 +295,9 @@
         ]
     };
     const HAZE = { meadow: '#cfe8fa', forest: '#d8f0c0', coast: '#c4e4f4', canyon: '#e07a6a', snow: '#dfe8f4', marsh: '#8e9aa6', night: '#1e2858', cave: '#1c1530' };
+
+    const MOOD = { marsh: ['#2a3638', 0.32], forest: ['#1e3a24', 0.1] };
+    const SHADOW = { meadow: 'rgba(30,70,20,0.34)', forest: 'rgba(10,40,16,0.36)', coast: 'rgba(120,90,40,0.3)', canyon: 'rgba(110,40,20,0.3)', snow: 'rgba(60,90,140,0.26)', marsh: 'rgba(20,30,24,0.36)', night: 'rgba(0,0,10,0.4)', cave: 'rgba(0,0,0,0.4)' };
 
     // ---------------------------------------------------------------- build
     const J = SK.Journey = { pos: {}, onPlace: null };
@@ -460,8 +318,23 @@
         const c = makeCanvas(W, H);
         const g = c.getContext('2d');
         const ox = R(W / 2), oy = H - 6;
-        fn(g, ox, oy, s, rng(1000 + pi * 37 + i * 7), pal || {});
+        const meta = fn(g, ox, oy, s, rng(1000 + pi * 37 + i * 7), pal || {}, extra || {}) || null;
         threshold(c);
+        // a soft shadow where the building meets the ground
+        if (meta && meta.foot) {
+            g.globalCompositeOperation = 'destination-over';
+            g.fillStyle = SHADOW[area] || 'rgba(20,30,20,0.3)';
+            SK.ellipse(g, ox + 2, oy + 1, meta.foot + 2, Math.max(2, s * 0.045));
+            g.globalCompositeOperation = 'source-over';
+        }
+        // match the area's light (rainy marsh, shady forest...)
+        const mood = MOOD[area];
+        if (mood) {
+            g.globalCompositeOperation = 'source-atop';
+            g.fillStyle = SK.rgba(mood[0], mood[1]);
+            g.fillRect(0, 0, W, H);
+            g.globalCompositeOperation = 'source-over';
+        }
         const hz = HAZE[area];
         if (hz && d < 0.5) {
             g.globalCompositeOperation = 'source-atop';
@@ -469,8 +342,17 @@
             g.fillRect(0, 0, W, H);
             g.globalCompositeOperation = 'source-over';
         }
-        const lights = (LIGHTS[kind] || []).map(([dx, dy, r, col]) => ({ dx: dx * s, dy: dy * s, r: Math.max(5, r * s), color: col || (pal && pal.glow) || WARM }));
-        return { kind, c, ox, oy, x, gy, s, p: B.pAt(gy), lights, anim: ANIMS[kind], extra: extra || {}, flat: ['pond', 'lake', 'rails', 'tidepool', 'pier', 'flowerbed'].includes(kind) };
+        const lights = meta && meta.lights
+            ? meta.lights.map(([dx, dy, r, col]) => ({ dx, dy, r: Math.max(5, r), color: col || WARM }))
+            : (LIGHTS[kind] || []).map(([dx, dy, r, col]) => ({ dx: dx * s, dy: dy * s, r: Math.max(5, r * s), color: col || (pal && pal.glow) || WARM }));
+        const flat = ['pond', 'lake', 'rails', 'tidepool', 'pier', 'flowerbed'].includes(kind);
+        return {
+            kind, c, ox, oy, x, gy, s, p: B.pAt(gy), lights, meta, extra: extra || {}, flat,
+            anim: meta && BANIM[kind] ? BANIM[kind] : ANIMS[kind],
+            foot: meta && meta.foot ? meta.foot : (flat ? s * 1.3 : s * 0.75),
+            door: meta && meta.door != null && !(extra && extra.noPath) ? meta.door : null,
+            doorW: meta && meta.doorW ? meta.doorW : 6
+        };
     }
 
     function buildJourney(area, B, L) {
@@ -491,7 +373,7 @@
     const inBattleView = (S, pc, sx) => {
         if (S.mode !== 'battle') return true;
         if (pc.gy >= S.B.farY - S.B.H - 4) return false;
-        return pc.flat || Math.abs(sx - S.VW * 0.71) > pc.s * 1.1 + S.VH * 0.14;
+        return pc.flat || Math.abs(sx - S.VW * 0.71) > pc.foot + S.VH * 0.14;
     };
 
     function visible(S, fn) {
@@ -512,10 +394,45 @@
         const out = [];
         visible(S, (pc, sx, base) => out.push({ y: base, draw: g => {
             g.drawImage(pc.c, R(sx - pc.ox), R(base - pc.oy));
-            if (pc.anim) pc.anim(g, R(sx), base, pc.s, S, pc.extra);
+            if (pc.anim) pc.anim(g, R(sx), base, pc.s, S, pc);
         } }));
         return out;
     };
+    // A dirt walkway from each door down to the main path. It is drawn on the ground row
+    // by row with the ground's own parallax, so it stays attached at both ends.
+    J.groundFx = function (g, S) {
+        const Jn = S.L && S.L.journey;
+        if (!Jn || !Jn.walk) return;
+        const B = S.B, end = pathTop(B) + 5, { col, edge, light, dark } = Jn.walk;
+        visible(S, (pc, sx, base, pl) => {
+            if (pc.door == null || pc.gy >= end) return;
+            const r0 = rel(S, pl.cam), cx0 = S.VW * (FOCUS + pc.x) + pc.door;
+            const w0 = pc.doorW + 2, w1 = Math.max(w0 + 6, pc.doorW * 2.1);
+            const span = Math.max(1, end - pc.gy);
+            for (let gy = pc.gy; gy <= end; gy++) {
+                const k = (gy - pc.gy) / span;
+                const cx = cx0 - r0 * B.pAt(gy), hw = lerp(w0, w1, k) / 2;
+                const xl = R(cx - hw), xr = R(cx + hw), y = B.H + gy;
+                g.fillStyle = col; g.fillRect(xl, y, xr - xl, 1);
+                g.fillStyle = edge; g.fillRect(xl - 1, y, 1, 1); g.fillRect(xr, y, 1, 1);
+                const h = (gy * 37 + R(pc.x * 1000)) % 11;
+                if (h < 3) { g.fillStyle = h ? light : dark; g.fillRect(R(cx - hw + ((gy * 13) % Math.max(1, xr - xl))), y, 1, 1); }
+            }
+        });
+    };
+    function sampleWalk(B, L) {
+        const c = L.ground;
+        if (!c || !c.getContext) return null;
+        const row = Math.max(0, Math.min(c.height - 1, B.footY - B.H));
+        const d = c.getContext('2d').getImageData(0, row, Math.min(c.width, 96), 1).data;
+        const count = new Map();
+        for (let i = 0; i < d.length; i += 4) { const k = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2]; count.set(k, (count.get(k) || 0) + 1); }
+        let best = 0, n = 0;
+        for (const [k, v] of count) if (v > n) { n = v; best = k; }
+        const col = '#' + best.toString(16).padStart(6, '0');
+        const mixh = (a, b, t) => '#' + SK.mixRgb(a, b, t).map(v => v.toString(16).padStart(2, '0')).join('');
+        return { col, edge: mixh(col, '#2a1e14', 0.35), light: mixh(col, '#ffffff', 0.22), dark: mixh(col, '#2a1e14', 0.18) };
+    }
     // window and lamp glows on screen: [{ x, y, r, color }]
     J.glows = function (S) {
         const out = [];
@@ -527,8 +444,8 @@
         let hit = false;
         visible(S, (pc, sx) => {
             if (hit) return;
-            const half = pc.flat ? pc.s * 1.3 : pc.s * 0.75;
-            const deep = pc.flat ? pc.s * 0.5 : 8;
+            const half = pc.foot;
+            const deep = pc.flat ? pc.s * 0.5 : (pc.meta ? Math.max(8, pc.s * 0.5) : 8);
             if (Math.abs(x - sx) < half && gy <= pc.gy + 4 && gy >= pc.gy - deep) hit = true;
         });
         return hit;
@@ -569,14 +486,16 @@
     // ---------------------------------------------------------------- hook in
     for (const id of Object.keys(SK.BIOMES)) {
         const def = SK.BIOMES[id];
-        const build = def.build, events = def.events, depth = def.depthItems, lights = def.lights;
+        const build = def.build, events = def.events, depth = def.depthItems, lights = def.lights, groundFx = def.groundFx;
         def.build = B => {
             const L = build(B);
             L.journey = buildJourney(id, B, L);
+            if (L.journey) L.journey.walk = sampleWalk(B, L);
             return L;
         };
         def.events = (S, L, dt) => { if (events) events(S, L, dt); if (L.journey) track(S); };
         def.depthItems = (S, L) => [...(depth ? depth(S, L) : []), ...J.depthItems(S)];
+        def.groundFx = (g, S, L) => { if (groundFx) groundFx(g, S, L); if (L.journey) J.groundFx(g, S); };
         // dark areas (the cave) cut light holes for lamps and crystals
         if (lights) def.lights = (S, L) => [...lights(S, L), ...J.glows(S).map(gl => ({ x: gl.x, y: gl.y, r: gl.r * 1.6, a: 0.75 }))];
     }

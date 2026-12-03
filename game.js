@@ -110,9 +110,19 @@ const HABITAT = {
     marsh: ['grass', 'poison', 'bug'], night: ['normal', 'fairy', 'psychic', 'poison'], coast: [], canyon: [], snow: [], cave: []
 };
 const SEA_LIFE = [129, 129, 129, 129, 72, 72, 116, 118, 120, 90, 130];
+// bugs that live on the wing (Beedrill, Venomoth...) never sit still in the grass
+const FLUTTER = [12, 15, 49, 123];
+// where a species belongs by Pokedex lore even though its type says otherwise:
+// Paras grow mushrooms in caves (Mt. Moon), Cubone and Marowak keep to rocky,
+// lonely places, Voltorb and Electrode gather where there is electricity (the Storm Tower)
+const EXTRA_FIT = { cave: [46, 47], canyon: [104, 105], marsh: [100, 101] };
+// pond and river Pokemon (Poliwag, Goldeen) don't swim out in the open sea
+const FRESHWATER = [60, 61, 62, 118, 119];
 function sceneryKind(id, area, night) {
     if (area === 'snow' && (id === 86 || id === 87)) return 'peek'; // Seel bash up through the ice
-    if (SWIMMERS.includes(id) || AMPHIBIANS.includes(id)) return OPEN_WATER.includes(area) ? 'swim' : null;
+    if (FLUTTER.includes(id)) return null;
+    if ((EXTRA_FIT[area] || []).includes(id)) return 'peek';
+    if (SWIMMERS.includes(id) || AMPHIBIANS.includes(id)) return OPEN_WATER.includes(area) && !FRESHWATER.includes(id) ? 'swim' : null;
     if (GHOSTS.includes(id)) return night ? 'float' : null;
     if (HOVERERS.includes(id)) return 'float';
     if (BATS.includes(id)) return null;
@@ -126,7 +136,7 @@ function sightKind(id, area) {
     if (SWIMMERS.includes(id)) return OPEN_WATER.includes(area) ? 'swim' : null;
     if (AMPHIBIANS.includes(id)) return OPEN_WATER.includes(area) ? 'swim' : 'walk';
     if (GHOSTS.includes(id) || HOVERERS.includes(id) || BATS.includes(id)) return 'float';
-    return M.species(id).types.includes('flying') ? 'fly' : 'walk';
+    return FLUTTER.includes(id) || M.species(id).types.includes('flying') ? 'fly' : 'walk';
 }
 if (SK.Wildlife) {
     SK.Wildlife.source = area => {
