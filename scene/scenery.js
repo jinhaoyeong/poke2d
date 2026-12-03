@@ -650,12 +650,13 @@
     // ---------------------------------------------------------------- wild Pokemon in the scenery
     // The game sets Wildlife.source = areaId => [{ id, url, kind }] listing only Pokemon
     // that belong in that spot at this time of day:
-    //   'peek'  pops out of the grass, sand or snow, looks around, then ducks back
     //   'swim'  surfaces in open water (Magikarp leap and splash), then dives
-    //   'float' ghosts and levitating Pokemon fade in, bob, and fade away
-    // Nothing slides along the ground and nothing hangs frozen in the sky.
-    // A Pokemon you spot while exploring (Wildlife.spot) can also be 'walk' (steps out
-    // of the grass and hops away) or 'fly' (swoops down to land, then flies off).
+    //   'float' ghosts fade in, bob, and fade away
+    //   'drift' Koffing and Magnemite float slowly across from one side to the other
+    // Nothing rises out of or sinks into the ground, and nothing hangs frozen in the sky.
+    // A Pokemon you spot while exploring (Wildlife.spot) can also be 'walk' (hops in from
+    // the side and hops away), 'hover' (floats in from the side) or 'fly' (swoops down to
+    // land, then flies off).
     const HAZE = {
         meadow: ['#cfe8fa', 0.12], forest: ['#d8f0c0', 0.14], coast: ['#c4e4f4', 0.1], canyon: ['#e07a6a', 0.14],
         snow: ['#dfe8f4', 0.16], marsh: ['#8e9aa6', 0.22], night: ['#1e2858', 0.2], cave: ['#1c1530', 0.12]
@@ -708,7 +709,7 @@
             ph: Math.random() * TAU, alert: 0, ox: 0, oy: 0, vx: 0, vy: 0, tilt: 0, nextLook: 0.8 + Math.random() };
     }
     function pickWild(S) {
-        const pool = ((WL.source && WL.source(S.biomeId)) || []).filter(p => p.kind === 'peek' || p.kind === 'float' || (p.kind === 'swim' && waterH(S)));
+        const pool = ((WL.source && WL.source(S.biomeId)) || []).filter(p => p.kind === 'float' || p.kind === 'drift' || (p.kind === 'swim' && waterH(S)));
         if (!pool.length) return null;
         // the sea is mostly about the sea
         const weighted = pool.flatMap(p => (p.kind === 'swim' ? [p, p, p] : [p]));
@@ -732,10 +733,17 @@
         if (w.kind === 'float') { w.alpha = 0; w.sink = 0; w.hover = 6 + Math.random() * 6; }
         w.p = B.pAt(w.gy);
         w.dur = rnd(3, 6);
+        if (w.kind === 'drift') {
+            // enters from one edge of the screen and floats slowly to the other
+            w.kind = 'float'; w.cross = true; w.alpha = 0.92; w.sink = 0; w.hover = 10 + Math.random() * 8;
+            w.speed = rnd(7, 12);
+            w.wx = (w.dir > 0 ? -30 : S.VW + 30) + S.camX * w.p;
+            w.state = 'idle';
+            return w;
+        }
         for (let tries = 0; tries < 10; tries++) {
             const sx = rnd(S.VW * 0.06, S.VW * 0.94);
             if (WL.list.some(o => Math.abs(screenX(S, o) - sx) < 44)) continue;
-            if (w.kind === 'peek' && SK.Journey && SK.Journey.blocked(S, sx, w.gy)) continue;
             w.wx = sx + S.camX * w.p;
             return w;
         }
@@ -748,12 +756,15 @@
         w.layer = 'near'; w.dir = -1; w.held = true;
         sprite(w.url);
         if (w.kind === 'swim' && !wh) w.kind = 'walk';
-        if (w.kind === 'peek') w.kind = 'walk';
+        if (w.kind !== 'swim' && w.kind !== 'float' && w.kind !== 'fly' && w.kind !== 'hover') w.kind = 'walk';
         w.gy = w.kind === 'swim' ? R(wh * 0.84) : wh ? wh + 15 : R(B.GH * 0.29);
         w.p = B.pAt(w.gy);
         w.scale = w.kind === 'swim' ? 0.72 : 0.75;
-        w.wx = S.VW * (0.8 + Math.random() * 0.06) + S.camX * w.p;
+        const sx = S.VW * (0.8 + Math.random() * 0.06);
+        w.wx = sx + S.camX * w.p;
         if (w.kind === 'float') { w.alpha = 0; w.sink = 0; w.hover = 10; }
+        // land Pokemon hop in from the edge of the screen; Koffing and Magnemite float in
+        if (w.kind === 'walk' || w.kind === 'hover') { w.sink = 0; w.ox = S.VW + 36 - sx; w.hover = 9; }
         if (w.kind === 'fly') { w.sink = 0; w.flyT = 0; w.ox = 70; w.oy = -(B.H + w.gy + 30); }
         return w;
     }
@@ -764,10 +775,26 @@
         w.t += dt;
         w.alert = Math.max(0, w.alert - dt);
         const sx = screenX(S, w), by = S.B.H + w.gy;
-        const swim = w.kind === 'swim', float = w.kind === 'float';
+        const swim = w.kind === 'swim', float = w.kind === 'float', hover = w.kind === 'hover';
+        if (w.cross) {
+            // a slow drift across the far side of the path, bobbing as it goes
+            w.wx += w.dir * w.speed * dt;
+            w.lift = w.hover + Math.sin(S.t * 1.3 + w.ph) * 2.5;
+            if ((w.dir > 0 && sx > S.VW + 40) || (w.dir < 0 && sx < -40)) w.dead = true;
+            return;
+        }
         switch (w.state) {
             case 'in':
-                if (w.kind === 'fly') {
+                if (w.kind === 'walk' || hover) {
+                    // come in from the side: little hops for walkers, a smooth glide for floaters
+                    w.ox = Math.max(0, w.ox - (hover ? 52 : 74) * dt);
+                    if (!hover && w.hopT <= 0 && w.ox > 0) startHop(w, 0.24, 3.5, 0);
+                    if (w.ox <= 0 && w.hopT <= 0) {
+                        w.ox = 0; w.state = 'idle'; w.t = 0;
+                        if (!hover) debris(S, sx, by, 4);
+                        if (w.onIn) { w.onIn(); w.onIn = null; }
+                    }
+                } else if (w.kind === 'fly') {
                     // swoop down in a curve and land
                     w.flyT = Math.min(1, w.flyT + dt / 0.95);
                     const k = SK.ease.outQuad(w.flyT);
@@ -790,7 +817,7 @@
             case 'idle':
                 // look around now and then; a little hop, or a big leap out of the water
                 if (w.t > w.nextLook) { w.nextLook = w.t + rnd(1, 2.4); if (Math.random() < 0.65) w.dir *= -1; }
-                if (w.hopT <= 0 && !float && Math.random() < dt * (swim ? 0.3 : 0.35)) {
+                if (w.hopT <= 0 && !float && !hover && Math.random() < dt * (swim ? 0.3 : 0.35)) {
                     if (swim) { startHop(w, 0.8, 11 + Math.random() * 6, 0); splash(S, sx, by, 4); }
                     else startHop(w, 0.3, 3, 0);
                 }
@@ -798,10 +825,15 @@
                 break;
             case 'out':
                 if (float) { w.alpha = Math.max(0, w.alpha - dt * 1.4); if (w.alpha <= 0) w.dead = true; break; }
+                if (!swim) { w.state = 'hopaway'; w.hopT = 0; break; } // land Pokemon never sink into the ground
                 if (swim && !w.splashed) { splash(S, sx, by, 5); w.splashed = true; }
                 if (!swim && !w.dusted) { debris(S, sx, by, 3); w.dusted = true; }
                 w.sink = Math.min(1, w.sink + dt * 2);
                 if (w.sink >= 1) w.dead = true;
+                break;
+            case 'glide':
+                w.ox += 46 * dt; w.dir = 1;
+                if (sx + w.ox > S.VW + 40) w.dead = true;
                 break;
             case 'hopaway':
                 if (w.hopT <= 0) {
@@ -839,7 +871,7 @@
             }
         }
         if (swim) w.lift = Math.sin(S.t * 2 + w.ph) * 0.8 + w.hopLift;
-        else if (float) w.lift = w.hover + Math.sin(S.t * 1.5 + w.ph) * 2.5;
+        else if (float || hover) w.lift = w.hover + Math.sin(S.t * 1.5 + w.ph) * 2.5;
         else if (w.kind === 'fly' && w.state !== 'idle') w.lift = Math.sin(S.t * 26) * 1.2; // wing beats
         else w.lift = w.hopLift;
     }
@@ -870,17 +902,18 @@
         if (w.alert > 0 && Math.floor(w.alert * 10) % 2) { tg.fillStyle = 'rgba(255,255,255,0.45)'; tg.fillRect(0, 0, tmp.width, tmp.height); }
         tg.globalCompositeOperation = 'source-over';
         const srcX = flip ? tmp.width - b.x1 - 1 : b.x0;
-        // swimmers sit partly under the surface; ground Pokemon rise out of the grass
+        // swimmers sit partly under the surface
         const sunk = swim ? 0.4 + w.sink * 0.6 : w.sink;
         const top = R(foot - dh - w.lift + sunk * dh);
         // shadow on the ground (fainter the higher it is)
         if (!swim) {
-            const up = Math.max(0, -w.oy) + (w.kind === 'float' ? w.lift : 0);
-            const a = 0.22 * (1 - w.sink) * clamp(1 - up / 60, 0, 1) * (w.kind === 'float' ? 0.6 : 1) * Math.min(1, w.alpha * 1.2);
-            if (a > 0.02) { g.fillStyle = `rgba(16,18,40,${a.toFixed(2)})`; SK.ellipse(g, gx + w.ox * 0.3, ground, Math.max(2, dw * 0.35), 1); }
+            const airy = w.kind === 'float' || w.kind === 'hover';
+            const up = Math.max(0, -w.oy) + (airy ? w.lift : 0);
+            const a = 0.22 * (1 - w.sink) * clamp(1 - up / 60, 0, 1) * (airy ? 0.6 : 1) * Math.min(1, w.alpha * 1.2);
+            if (a > 0.02) { g.fillStyle = `rgba(16,18,40,${a.toFixed(2)})`; SK.ellipse(g, gx + (w.kind === 'fly' ? w.ox * 0.3 : w.ox), ground, Math.max(2, dw * 0.35), 1); }
         }
         g.save();
-        const clipIt = w.kind === 'walk' || w.kind === 'peek' || swim;
+        const clipIt = swim;
         if (clipIt && w.oy === 0) { g.beginPath(); g.rect(0, 0, S.VW, ground + (swim ? 0 : 1)); g.clip(); }
         g.globalAlpha = clamp(w.alpha, 0, 1);
         if (w.tilt) {
@@ -923,7 +956,7 @@
         }
         // walking off: background Pokemon you leave behind duck out of sight
         for (const w of WL.list) {
-            if (w.layer === 'far' && S.walking && (w.state === 'idle' || w.state === 'in')) { w.state = 'out'; w.t = 0; }
+            if (w.layer === 'far' && !w.cross && S.walking && (w.state === 'idle' || w.state === 'in')) { w.state = 'out'; w.t = 0; }
             step(w, S, dt);
         }
         for (let i = WL.list.length - 1; i >= 0; i--) if (WL.list[i].dead) WL.list.splice(i, 1);
@@ -955,6 +988,7 @@
         if (how === 'gone') { WL.list.splice(WL.list.indexOf(w), 1); return; }
         if (w.kind === 'swim') { w.state = 'dive'; return; }
         if (w.kind === 'float') { w.state = 'drift'; return; }
+        if (w.kind === 'hover') { w.state = 'glide'; return; }
         if (w.kind === 'fly' || w.flyer) { w.kind = 'fly'; w.state = 'flyaway'; w.vx = how === 'flee' ? 40 : 20; w.vy = how === 'flee' ? -50 : -30; return; }
         w.state = 'hopaway'; w.fast = how === 'flee'; w.hopT = 0;
     };

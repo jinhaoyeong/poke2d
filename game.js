@@ -92,51 +92,35 @@ function timedPool(areaId) {
 }
 
 // ---------------------------------------------------------------- Pokemon in the scenery
-// Only Pokemon that really fit a spot are shown in the background (scene/scenery.js):
-// fish and water Pokemon swim in the open sea, ghosts float about after dark, Koffing
-// and Magnemite hover, crabs and diggers pop out of sand or dirt, and the rest peek
-// out of the grass only where their kind lives. Birds and bats are left out (a still
-// picture hanging in the sky looks wrong).
+// Only Pokemon that can come and go naturally are shown in the background
+// (scene/scenery.js): fish and water Pokemon swim in the open sea and dive, ghosts fade
+// in and out after dark, and Koffing and Magnemite drift slowly across the sky line.
+// Land Pokemon are never shown far off (they would have to pop out of the ground);
+// you meet them up close instead, walking in from the side.
 const SWIMMERS = [129, 130, 118, 119, 72, 73, 116, 117, 120, 121, 90, 91, 86, 87, 131, 138, 139, 140, 141, 147, 148];
 const AMPHIBIANS = [7, 8, 9, 54, 55, 60, 61, 62, 79, 80];
 const GHOSTS = [92, 93, 94];
 const HOVERERS = [109, 110, 81, 82];
 const BATS = [41, 42];
-const DIGGERS = [27, 28, 50, 51, 74, 75, 98, 99, 88, 89];
 const OPEN_WATER = ['coast'];
-// what peeks out of the ground cover in each area (by type)
-const HABITAT = {
-    meadow: ['normal', 'grass', 'bug', 'poison', 'fairy'], forest: ['grass', 'bug', 'poison', 'normal', 'electric'],
-    marsh: ['grass', 'poison', 'bug'], night: ['normal', 'fairy', 'psychic', 'poison'], coast: [], canyon: [], snow: [], cave: []
-};
 const SEA_LIFE = [129, 129, 129, 129, 72, 72, 116, 118, 120, 90, 130];
-// bugs that live on the wing (Beedrill, Venomoth...) never sit still in the grass
+// bugs that live on the wing (Beedrill, Venomoth...) arrive and leave by flying
 const FLUTTER = [12, 15, 49, 123];
-// where a species belongs by Pokedex lore even though its type says otherwise:
-// Paras grow mushrooms in caves (Mt. Moon), Cubone and Marowak keep to rocky,
-// lonely places, Voltorb and Electrode gather where there is electricity (the Storm Tower)
-const EXTRA_FIT = { cave: [46, 47], canyon: [104, 105], marsh: [100, 101] };
 // pond and river Pokemon (Poliwag, Goldeen) don't swim out in the open sea
 const FRESHWATER = [60, 61, 62, 118, 119];
 function sceneryKind(id, area, night) {
-    if (area === 'snow' && (id === 86 || id === 87)) return 'peek'; // Seel bash up through the ice
-    if (FLUTTER.includes(id)) return null;
-    if ((EXTRA_FIT[area] || []).includes(id)) return 'peek';
     if (SWIMMERS.includes(id) || AMPHIBIANS.includes(id)) return OPEN_WATER.includes(area) && !FRESHWATER.includes(id) ? 'swim' : null;
     if (GHOSTS.includes(id)) return night ? 'float' : null;
-    if (HOVERERS.includes(id)) return 'float';
-    if (BATS.includes(id)) return null;
-    if (DIGGERS.includes(id)) return 'peek';
-    const t = M.species(id).types;
-    if (t.includes('flying')) return null;
-    return t.some(x => (HABITAT[area] || []).includes(x)) ? 'peek' : null;
+    if (HOVERERS.includes(id)) return 'drift';
+    return null;
 }
 // how a Pokemon you spot up close arrives and leaves
 function sightKind(id, area) {
     if (SWIMMERS.includes(id)) return OPEN_WATER.includes(area) ? 'swim' : null;
     if (AMPHIBIANS.includes(id)) return OPEN_WATER.includes(area) ? 'swim' : 'walk';
-    if (GHOSTS.includes(id) || HOVERERS.includes(id) || BATS.includes(id)) return 'float';
-    return FLUTTER.includes(id) || M.species(id).types.includes('flying') ? 'fly' : 'walk';
+    if (GHOSTS.includes(id)) return 'float';
+    if (HOVERERS.includes(id)) return 'hover';
+    return BATS.includes(id) || FLUTTER.includes(id) || M.species(id).types.includes('flying') ? 'fly' : 'walk';
 }
 if (SK.Wildlife) {
     SK.Wildlife.source = area => {
@@ -616,7 +600,7 @@ applyChatState(chatState());
 
 // Options (saved in this browser): text speed, battle speed, vibration, chat, AI key
 const SETTINGS_KEY = 'ui.settings';
-const settings = Object.assign({ text: 'mid', battle: 'normal', vibrate: true }, (() => {
+const settings = Object.assign({ text: 'mid', battle: 'normal', vibrate: true, music: true, sfx: true }, (() => {
     try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) { return {}; }
 })());
 const TEXT_SPEED = { slow: [1, 45], mid: [2, 26], fast: [4, 18], instant: [9999, 10] };
@@ -647,6 +631,10 @@ function renderOptions() {
             ${seg("setSetting.bind(null,'text')", [['slow', 'SLOW'], ['mid', 'MID'], ['fast', 'FAST'], ['instant', 'NOW']], settings.text)}</div>
         <div class="opt-row"><div><b>BATTLE SPEED</b><small>Pause between battle messages</small></div>
             ${seg("setSetting.bind(null,'battle')", [['normal', 'NORMAL'], ['fast', 'FAST']], settings.battle)}</div>
+        <div class="opt-row"><div><b>MUSIC</b><small>Tunes for exploring and battles</small></div>
+            ${seg("setSetting.bind(null,'music')", [[true, 'ON'], [false, 'OFF']], settings.music)}</div>
+        <div class="opt-row"><div><b>SOUND EFFECTS</b><small>Cries, moves, footsteps and nature</small></div>
+            ${seg("setSetting.bind(null,'sfx')", [[true, 'ON'], [false, 'OFF']], settings.sfx)}</div>
         <div class="opt-row"><div><b>PROFESSOR CHAT</b><small>Show the AI chat panel</small></div>
             ${seg('setChatEnabled', [[true, 'ON'], [false, 'OFF']], chatState() !== 'off')}</div>
         <div class="opt-row"><div><b>VIBRATION</b><small>Phones: buzz on encounters and catches</small></div>
@@ -732,6 +720,7 @@ const Dialogue = (() => {
         hideChoices();
         elements.dialogue.hidden = false;
         logStory((who.name ? who.name + ': ' : '') + full);
+        if (window.Sound) window.Sound.line(key, text);
         const id = ++lineId;
         return new Promise(resolve => {
             let i = 0;
@@ -1279,10 +1268,13 @@ async function wildSighting() {
     await SK.Wildlife.spot(Scene._state, { id, url: M.spriteUrl(id, false, enc.shiny), kind: motion });
     const night = timePhase(loc) === 'night';
     const doing = pickOne(motion === 'swim' ? ['splashing in the shallows', 'leaping out of the waves', 'bobbing on the swell']
-        : motion === 'float' ? (night ? ['drifting through the dark', 'glowing faintly in the moonlight'] : ['drifting lazily through the air', 'hovering over the grass'])
-        : motion === 'fly' ? ['pecking at seeds on the ground', 'preening its feathers', 'resting its wings']
+        : motion === 'float' || motion === 'hover' ? (night ? ['drifting through the dark', 'glowing faintly in the moonlight'] : ['drifting lazily through the air', 'hovering over the grass'])
+        : motion === 'fly' ? (BATS.includes(id) ? ['flapping about restlessly', 'squeaking softly in the dark', 'resting its wings']
+            : FLUTTER.includes(id) ? ['buzzing around the flowers', 'resting on a tall stalk', 'flitting about in circles']
+            : ['pecking at seeds on the ground', 'preening its feathers', 'resting its wings'])
         : night && loc !== 'cave' ? ['wandering in the moonlight', 'sniffing the dewy grass', 'yawning sleepily'] : SIGHT_DOING[loc] || ['wandering nearby']);
-    await Dialogue.show([['SYS', `A wild ${name} is ${doing}.${enc.shiny ? ' Its colors look unusual... it might be shiny!' : enc.rarity === 'r' ? ' You have not seen many of those around here!' : ''} It has not noticed you yet.`]]);
+    if (enc.shiny) gameState.stats.shinySeen = (gameState.stats.shinySeen || 0) + 1;
+    await Dialogue.show([['SYS', `A wild ${name} is ${doing}.${enc.shiny ? ' Its colors look unusual... it might be shiny!' : enc.rarity === 'r' ? ' You have not seen many of those around here!' : ''} It has not noticed you yet.`], ...(enc.shiny ? shinyLesson() : [])]);
     const c = await Dialogue.ask('What do you do?', ['Sneak up and battle it', 'Watch it quietly', 'Take a photo for the Professor'], { auto: Math.random() < 0.6 ? 0 : 1 });
     const chN = Math.min(gameState.story.chapter, 7);
     const battleIt = async intro => {
@@ -1372,12 +1364,12 @@ async function rustlingGrass() {
         const name = M.species(enc.id).name;
         const motion = sightKind(enc.id, 'meadow') || 'walk';
         markSeen(enc.id);
-        // it bursts out of the grass; birds then take off
-        await SK.Wildlife.spot(Scene._state, { id: enc.id, url: M.spriteUrl(enc.id), kind: motion === 'float' ? 'float' : 'walk', flyer: motion === 'fly' });
+        // it dashes across the path; birds then take off
+        await SK.Wildlife.spot(Scene._state, { id: enc.id, url: M.spriteUrl(enc.id), kind: motion === 'float' || motion === 'hover' ? motion : 'walk', flyer: motion === 'fly' });
         SK.Wildlife.notice();
         await wait(400);
         SK.Wildlife.release('flee');
-        await Dialogue.show([['SYS', `A ${name} bursts out of the grass and zooms away! At least you got a good look at it.`]]);
+        await Dialogue.show([['SYS', `A ${name} dashes across the path and zooms away! At least you got a good look at it.`]]);
     }
 }
 
@@ -1706,30 +1698,60 @@ function travelTo(id) {
 // =====================================================================
 // A species from the area's pool, at a level that fits your team: from 3 below
 // to 1 above (rare ones a level higher), always inside the area's range.
+// How often a rare Pokemon turns up, by area: generous in the first areas so a new
+// player finds one early, harder further along. Each area also keeps a pity count:
+// after enough encounters there without a rare one, the next one is a rare for sure.
+const RARE_CHANCE = [0.25, 0.21, 0.18, 0.15, 0.13, 0.11, 0.1, 0.09];
+const RARE_PITY = [6, 7, 8, 9, 10, 11, 12, 12];
+// Shinies: one is all but guaranteed within the first few battles (so you learn what
+// they are), then it's a flat 1 in 30 per wild Pokemon (1 in 15 in an outbreak).
+const WILD_SHINY_ODDS = 1 / 30;
+function shinyChance(mul) {
+    const st = gameState.stats;
+    if (!(st.shinySeen > 0) && st.battles >= 2) return st.battles >= 5 ? 1 : 0.35;
+    return WILD_SHINY_ODDS * mul;
+}
+function pickWeighted(list) {
+    let roll = Math.random() * list.reduce((s, p) => s + p.w, 0);
+    for (const p of list) { roll -= p.w; if (roll <= 0) return p; }
+    return list[0];
+}
 function rollEncounter(areaId, opts = {}) {
     const area = GD.AREAS[areaId];
-    const boost = (opts.rareBoost || 1) * (gameState.story.complete ? 2 : 1);
-    const pool = timedPool(areaId)
-        .filter(([, r]) => !opts.noRare || r !== 'r')
-        .map(([id, r, mul, nightOnly]) => ({ id, r, nightOnly, w: GD.RARITY[r].weight * (r === 'r' ? boost : 1) * mul }));
-    let roll = Math.random() * pool.reduce((s, p) => s + p.w, 0);
-    let pick = pool[0];
-    for (const p of pool) { roll -= p.w; if (roll <= 0) { pick = p; break; } }
+    const ch = Math.min(area.chapter || 0, RARE_CHANCE.length - 1);
+    const pool = timedPool(areaId).map(([id, r, mul, nightOnly]) => ({ id, r, nightOnly, mul, w: GD.RARITY[r].weight * mul })).filter(p => p.w > 0);
+    const rares = pool.filter(p => p.r === 'r'), others = pool.filter(p => p.r !== 'r');
+    // rares that only come out at another time of day are harder to find now
+    const awake = rares.length ? Math.min(1, Math.max(...rares.map(p => p.mul))) : 0;
+    const chance = Math.min(0.7, RARE_CHANCE[ch] * (opts.rareBoost || 1) * (gameState.story.complete ? 1.5 : 1) * awake);
+    const miss = gameState.rareMiss || (gameState.rareMiss = {});
+    const counts = !opts.noRare && !opts.species;
+    const pity = counts && awake >= 0.5 && (miss[areaId] || 0) >= RARE_PITY[ch];
+    const rare = rares.length > 0 && !opts.noRare && (pity || Math.random() < chance);
+    let pick = pickWeighted(rare ? rares : others.length ? others : rares);
     const o = gameState.outbreak;
     let shinyMul = 1;
     if (opts.species) pick = { id: opts.species, r: (areaPool(areaId).find(([pid]) => pid === opts.species) || [0, 'u'])[1] };
     else if (o && o.area === areaId && !opts.noRare && Math.random() < 0.5) {
         pick = { id: o.id, r: 'u' };
-        shinyMul = 4; // outbreaks are the best place to hunt shinies
+        shinyMul = 2; // outbreaks are the best place to hunt shinies
         if (--o.left <= 0) { gameState.outbreak = null; logStory(`The ${M.species(o.id).name} outbreak is dying down.`); }
     }
+    if (counts) miss[areaId] = pick.r === 'r' ? 0 : (miss[areaId] || 0) + 1;
     const [lo, hi] = area.levels;
     const lead = active();
     const top = gameState.team.length ? Math.max(...gameState.team.map(m => m.level)) : lo;
     const ref = lead ? Math.round((lead.level + top) / 2) : lo;
     let level = ref + rint(-3, 1) + (pick.r === 'r' ? 1 : 0);
     if (gameState.stats.battles === 0) level = lo; // the very first battle is always gentle
-    return { id: pick.id, rarity: pick.r, level: clampN(level, lo, hi), shiny: Math.random() < M.SHINY_ODDS * shinyMul, nightOnly: !!pick.nightOnly };
+    return { id: pick.id, rarity: pick.r, level: clampN(level, lo, hi), shiny: Math.random() < shinyChance(shinyMul), nightOnly: !!pick.nightOnly };
+}
+// The first shiny you meet comes with a word on what it is
+function shinyLesson() {
+    const st = gameState.stats;
+    if (st.shinyTold) return [];
+    st.shinyTold = true;
+    return [['SYS', '★ That sparkle means it is a SHINY Pokemon! Now and then a Pokemon is born with rare colors. It is the same species, just far harder to find. Catch it and it keeps its special colors forever.']];
 }
 
 function makeBattle(kind, foes, extra = {}) {
@@ -1766,43 +1788,89 @@ async function startWildBattle(opts = {}) {
     else if (enc.nightOnly) logStory(`${mon.name} only comes out here after dark!`);
     haptic(mon.shiny ? [60, 60, 60, 60, 120] : 40);
     toast(`A wild ${mon.name} appeared!${mon.shiny ? " It's shiny!" : enc.rarity === 'r' ? ' It looks rare!' : ''}`);
+    if (mon.shiny) { const lesson = shinyLesson(); if (lesson.length) await Dialogue.show(lesson); }
     logStory(`Go, ${active().name}!`);
     setControlsMode('battle');
 }
 
-// A wandering trainer challenges you: class fits the area, team fits the class
-function pickTrainerClass(area) {
+// A wandering trainer challenges you: class fits the area, team fits the class.
+// You meet someone new each time where possible: the last few trainers you met don't
+// come back right away, and ones you've already beaten turn up less often.
+function pickTrainer(area) {
     const weights = W.TRAINER_AREAS[area] || { youngster: 1 };
-    const keys = Object.keys(weights);
-    let roll = Math.random() * keys.reduce((sum, k) => sum + weights[k], 0);
-    for (const k of keys) { roll -= weights[k]; if (roll <= 0) return k; }
-    return keys[0];
+    const met = gameState.trainersMet || (gameState.trainersMet = {});
+    const recent = gameState.recentTrainers || (gameState.recentTrainers = []);
+    const all = [];
+    for (const [key, w] of Object.entries(weights)) {
+        for (const nm of TRAINERS[key].names) {
+            const id = `${key}:${nm}`;
+            all.push({ key, nm, id, w: w * (met[id] ? 0.3 : 1) * (recent.includes(id) ? 0 : 1) });
+        }
+    }
+    // the last class you met is less likely to show up again straight away
+    const lastKey = recent.length ? recent[recent.length - 1].split(':')[0] : null;
+    for (const t of all) if (t.key === lastKey) t.w *= 0.35;
+    const live = all.filter(t => t.w > 0);
+    const t = pickWeighted(live.length ? live : all.map(x => ({ ...x, w: 1 })));
+    recent.push(t.id);
+    while (recent.length > 6) recent.shift();
+    return t;
 }
+const TRAINER_AGAIN = [
+    "Hey, it's you again! I've been training since last time. Rematch?",
+    "I knew I'd run into you! My team got stronger. Let's go again!",
+    "You! I've been looking for you. Ready for round two?"
+];
+const TRAINER_BYE = [
+    "Aww, okay. Find me if you change your mind!",
+    "No worries! I'll keep training till next time.",
+    "Next time, then. Don't forget me!",
+    "Fair enough. Good luck out there!"
+];
 
-async function startTrainerBattle() {
+// opts.approach (default true): they walk up and ask first, so you can say no
+async function startTrainerBattle(opts = {}) {
     const loc = gameState.location;
-    const tc = TRAINERS[pickTrainerClass(loc)];
-    const name = `${tc.cls} ${pickOne(tc.names)}`;
+    const t = pickTrainer(loc);
+    const tc = TRAINERS[t.key];
+    const name = `${tc.cls} ${t.nm}`;
+    const met = gameState.trainersMet;
+    const again = !!met[t.id];
+    const intro = again ? pickOne(TRAINER_AGAIN) : pickOne(tc.intro);
+    if (opts.approach !== false) {
+        await Scene.npcEnter(GD.SPRITE(tc.sprite));
+        await Dialogue.show([['@' + name, intro]]);
+        const c = await Dialogue.ask(`${name} wants to battle!`, ['Battle!', 'Not now'], { auto: 0 });
+        if (c !== 0) {
+            await Dialogue.show([['@' + name, pickOne(TRAINER_BYE)]]);
+            Dialogue.close();
+            await Scene.npcLeave();
+            return;
+        }
+        Dialogue.close();
+    }
     const chN = gameState.story.chapter;
     const count = chN >= 5 ? rint(2, 4) : chN >= 2 ? rint(2, 3) : rint(1, 2);
     const hi = GD.AREAS[loc].levels[1];
     const roster = tc.roster.filter(([, min]) => !min || min <= hi);
     const foes = Array.from({ length: count }, () => {
         const [sid, min] = pickOne(roster.length ? roster : tc.roster);
-        // trainers train: a level or two above the wild Pokemon here
-        const level = Math.max(Math.min(rollEncounter(loc, { noRare: true }).level + rint(1, 2), hi + 2), min || 0);
+        // trainers train: a level or two above the wild Pokemon here (a bit more on a rematch)
+        const level = Math.max(Math.min(rollEncounter(loc, { noRare: true }).level + rint(1, 2) + (again ? 1 : 0), hi + 2), min || 0);
         return M.create(W.evolvedFor(sid, level), level, { iv: rint(8, 20) });
     });
     const prize = tc.pay * foes[foes.length - 1].level;
-    const intro = pickOne(tc.intro);
     makeBattle('trainer', foes, { trainerName: name, prize, trainer: tc });
     battle.loseLine = pickOne(tc.lose);
+    battle.trainerId = t.id;
     const appeared = await Scene.startEncounter(Scene.preload(foes[0].sprites.front).then(() => foes[0]), {
         trainerUrl: GD.SPRITE(tc.sprite),
         party: foes.map(() => true),
-        onFoeShown: () => Dialogue.show([['@' + name, intro]])
+        clearNpc: true,
+        onFoeShown: () => Dialogue.show([['@' + name, opts.approach === false ? intro : pickOne(["Here I come!", "Don't hold back!", "Let's do this!", "Go, my Pokemon!"])]])
     });
     if (!appeared) { battle = null; gameState.currentWildPokemon = null; return; }
+    met[t.id] = (met[t.id] || 0) + 1;
     gameState.stats.battles++;
     toast(`${name} sent out ${foes[0].name}!`);
     logStory(`Go, ${active().name}!`);
@@ -2099,6 +2167,7 @@ function checkLevelUp() {
 // =====================================================================
 async function finishBattle(outcome) {
     const b = battle;
+    if (window.Sound) window.Sound.result(outcome);
     const eng = b.engine;
     const foe = eng.mon('f');
     const st = gameState.story;

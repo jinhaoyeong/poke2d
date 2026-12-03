@@ -169,8 +169,8 @@
         g.save();
         g.globalCompositeOperation = 'lighter';
         if (SK.Journey) for (const l of SK.Journey.glows(S)) {
-            glowAt(g, l.x, l.y, l.r, l.color, 0.42 * k);
-            glowAt(g, l.x, l.y, Math.max(2, l.r * 0.25), '#ffffff', 0.3 * k);
+            glowAt(g, l.x, l.y, l.r, l.color, 0.42 * k * l.a);
+            glowAt(g, l.x, l.y, Math.max(2, l.r * 0.25), '#ffffff', 0.3 * k * l.a);
         }
         const n = DC.nightK(S);
         if (n > 0.3 && S.mode === 'explore' && !NO_CYCLE.includes(S.biomeId)) {

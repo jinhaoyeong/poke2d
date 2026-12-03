@@ -371,7 +371,7 @@
     // in battle, drop pieces standing near the front or right behind the opponent, so a
     // lit house never reads as a box around the wild Pokemon
     const inBattleView = (S, pc, sx) => {
-        if (S.mode !== 'battle') return true;
+        if (S.mode !== 'battle' || pc.meta) return true; // buildings fade out instead
         if (pc.gy >= S.B.farY - S.B.H - 4) return false;
         return pc.flat || Math.abs(sx - S.VW * 0.71) > pc.foot + S.VH * 0.14;
     };
@@ -390,12 +390,29 @@
         }
     }
 
+    // Buildings are drawn to the scale of the path you walk, so when a Pokemon or a trainer
+    // steps up close they would look like toys behind it. Fade every building (and its
+    // glows and walkway) out while something is facing you, and bring them back after.
+    J.fade = 1;
+    const closeUp = S => S.mode === 'battle' || S.npcOn || !!(SK.Wildlife && SK.Wildlife.list.some(w => w.held));
+    function fadeStep(S, dt) {
+        const to = closeUp(S) ? 0 : 1;
+        J.fade = to < J.fade ? Math.max(to, J.fade - dt * 2.2) : Math.min(to, J.fade + dt * 1.2);
+    }
+    const alphaOf = pc => (pc.meta ? J.fade : 1);
+
     J.depthItems = function (S) {
         const out = [];
-        visible(S, (pc, sx, base) => out.push({ y: base, draw: g => {
-            g.drawImage(pc.c, R(sx - pc.ox), R(base - pc.oy));
-            if (pc.anim) pc.anim(g, R(sx), base, pc.s, S, pc);
-        } }));
+        visible(S, (pc, sx, base) => {
+            const a = alphaOf(pc);
+            if (a < 0.02) return;
+            out.push({ y: base, draw: g => {
+                if (a < 1) g.globalAlpha = a;
+                g.drawImage(pc.c, R(sx - pc.ox), R(base - pc.oy));
+                if (pc.anim) pc.anim(g, R(sx), base, pc.s, S, pc);
+                g.globalAlpha = 1;
+            } });
+        });
         return out;
     };
     // A dirt walkway from each door down to the main path. It is drawn on the ground row
@@ -404,6 +421,8 @@
         const Jn = S.L && S.L.journey;
         if (!Jn || !Jn.walk) return;
         const B = S.B, end = pathTop(B) + 5, { col, edge, light, dark } = Jn.walk;
+        if (J.fade < 0.02) return;
+        if (J.fade < 1) g.globalAlpha = J.fade;
         visible(S, (pc, sx, base, pl) => {
             if (pc.door == null || pc.gy >= end) return;
             const r0 = rel(S, pl.cam), cx0 = S.VW * (FOCUS + pc.x) + pc.door;
@@ -419,6 +438,7 @@
                 if (h < 3) { g.fillStyle = h ? light : dark; g.fillRect(R(cx - hw + ((gy * 13) % Math.max(1, xr - xl))), y, 1, 1); }
             }
         });
+        g.globalAlpha = 1;
     };
     function sampleWalk(B, L) {
         const c = L.ground;
@@ -436,7 +456,11 @@
     // window and lamp glows on screen: [{ x, y, r, color }]
     J.glows = function (S) {
         const out = [];
-        visible(S, (pc, sx, base) => { for (const l of pc.lights) out.push({ x: sx + l.dx, y: base + l.dy, r: l.r, color: l.color }); });
+        visible(S, (pc, sx, base) => {
+            const a = alphaOf(pc);
+            if (a < 0.02) return;
+            for (const l of pc.lights) out.push({ x: sx + l.dx, y: base + l.dy, r: l.r, color: l.color, a });
+        });
         return out;
     };
     // is a spot on the ground taken by a piece (so wild Pokemon don't pop out of a pond)?
@@ -493,10 +517,10 @@
             if (L.journey) L.journey.walk = sampleWalk(B, L);
             return L;
         };
-        def.events = (S, L, dt) => { if (events) events(S, L, dt); if (L.journey) track(S); };
+        def.events = (S, L, dt) => { if (events) events(S, L, dt); if (L.journey) { track(S); fadeStep(S, dt); } };
         def.depthItems = (S, L) => [...(depth ? depth(S, L) : []), ...J.depthItems(S)];
         def.groundFx = (g, S, L) => { if (groundFx) groundFx(g, S, L); if (L.journey) J.groundFx(g, S); };
         // dark areas (the cave) cut light holes for lamps and crystals
-        if (lights) def.lights = (S, L) => [...lights(S, L), ...J.glows(S).map(gl => ({ x: gl.x, y: gl.y, r: gl.r * 1.6, a: 0.75 }))];
+        if (lights) def.lights = (S, L) => [...lights(S, L), ...J.glows(S).map(gl => ({ x: gl.x, y: gl.y, r: gl.r * 1.6, a: 0.75 * gl.a }))];
     }
 })(window.SK);

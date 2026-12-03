@@ -901,6 +901,8 @@
             await SK.wait(350);
             for (let i = 0; i < 3; i++) { S.flash = { color: opts.aura ? '#d8b0ff' : '#ffffff', a: 0.75, decay: 6 }; await SK.wait(150); }
             await tweenCover('bars', 0, 1, 0.5);
+            // someone who walked up to challenge you steps into the battle proper
+            if (opts.clearNpc && S.npcOn) { S.npcOn = false; S.actors.npc.hidden = true; S.actors.npc.shade = 0; }
             const mon = await monPromise;
             if (!mon) { await tweenCover('bars', 1, 0, 0.4); return false; }
             W.url = mon.sprites && mon.sprites.front;

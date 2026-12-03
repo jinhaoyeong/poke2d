@@ -596,7 +596,7 @@ async function actCrossroads(loc) {
         await startWildBattle({ rareBoost: 3, intro: 'You push into the deep grass... rare Pokemon like to hide in here!' });
     } else if (pick === 1 && ensureHealthyLead() && gameState.stats.battles > 0) {
         Dialogue.close();
-        await startTrainerBattle();
+        await startTrainerBattle({ approach: false }); // you chose to follow the tracks
     } else {
         const unseen = areaPool(loc).map(([pid]) => pid).filter(pid => !gameState.dex.seen.includes(pid));
         if (unseen.length) {
