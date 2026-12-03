@@ -63,7 +63,13 @@ window.GameData = (function () {
         hiker: { x0: 12, y0: 4, x1: 68, y1: 78 },
         scientist: { x0: 23, y0: 5, x1: 56, y1: 79 },
         veteran: { x0: 19, y0: 2, x1: 59, y1: 79 },
-        psychic: { x0: 19, y0: 6, x1: 60, y1: 78 }
+        psychic: { x0: 19, y0: 6, x1: 60, y1: 78 },
+        scientistf: { x0: 19, y0: 6, x1: 57, y1: 79 },
+        aromalady: { x0: 15, y0: 7, x1: 62, y1: 78 },
+        picnicker: { x0: 22, y0: 25, x1: 56, y1: 78 },
+        pokefanf: { x0: 20, y0: 12, x1: 59, y1: 79 },
+        teacher: { x0: 16, y0: 5, x1: 54, y1: 74 },
+        supernerd: { x0: 9, y0: 17, x1: 66, y1: 72 }
     };
 
     // Playable characters (pick one at the start)
@@ -113,26 +119,39 @@ window.GameData = (function () {
         ROOK: { name: 'GRUNT ROOK', sprite: 'scientist' },
         VEX: { name: 'ADMIN VEX', sprite: 'veteran' },
         NYX: { name: 'LEADER NYX', sprite: 'psychic' },
+        QUINN: { name: 'AIDE QUINN', sprite: 'scientistf' },
+        JUN: { name: 'BLACK BELT JUN', sprite: 'blackbelt' },
+        NURSE: { name: 'NURSE' },
         SYS: { name: '' }
     };
 
     // ------------------------------------------------------------------ story
     // Speakers: PLAYER (you), PARTNER (your starter), or a PEOPLE key.
-    // Text tokens: {name} you, {partner} your starter, {cry} its cry, {rivalmon} Kai's starter.
+    // Text tokens: {name} you, {partner} your starter, {cry} its cry, {rivalmon} Kai's starter,
+    // {guardian} this chapter's frenzied guardian, {wild}/{wild2} common wild Pokemon where you are
+    // (each save has its own), {lead} your lead Pokemon.
     // ['CHOICE', prompt, [[option, [reply lines]], ...]] lets you answer.
     // ['MOMENT'] plays a partner line that depends on which starter you chose.
-    // Boss team entries: [species, level] or ['RIVAL', level] (Kai's starter line).
+    // goal: what the chapter is about (journal). ready: scene once every objective is done.
+    // recap: the journal's summary after the chapter. Boss teams: each save picks one of
+    // `teams` (trainers) or `options` (guardians); entries are [species, level] or ['RIVAL', level].
     const STORY = [
         {
             area: 'meadow', title: 'The Silent Lights', npc: 'OAK',
+            goal: 'Seven violet lights fell over the Prism Region and the Pokemon are frightened. Professor Oak wants you to prove yourself in Sunny Meadow.',
             intro: [
-                ['OAK', 'Ah, {name}! Right on time. Last night, strange violet lights flickered over every region.'],
-                ['OAK', 'Since then, Pokemon everywhere have grown restless... even a little afraid.'],
-                ['PLAYER', 'Is that why the Pidgey were acting so strange this morning?'],
-                ['OAK', 'Exactly. I need a trainer with a steady heart to find out why. And {partner} already trusts you.'],
+                ['OAK', 'Ah, {name}! Right on time. Did you see the sky last night?'],
+                ['PLAYER', 'The violet lights? The whole town was outside watching them!'],
+                ['OAK', 'Seven of them, falling like stars across the Prism Region. Since then, the Pokemon have been... uneasy.'],
+                ['OAK', "The {wild} won't come out of the tall grass, and the {wild2} keep pacing in circles. Something has them spooked."],
                 ['MOMENT'],
-                ['OAK', 'Start here in the meadow. Win a couple of battles together and catch a new friend. Then we will talk.'],
-                ['PLAYER', 'Leave it to us, Professor! Come on, {partner}!']
+                ['CHOICE', 'Professor Oak looks at you and {partner}.', [
+                    ["We'll find out what's going on!", [['OAK', "Ha! That's the spirit. And {partner} clearly agrees."]]],
+                    ['Is it dangerous?', [['OAK', "Perhaps. That's exactly why you'll have a partner by your side."]]]
+                ]],
+                ['OAK', 'Start here in Sunny Meadow. Win a couple of battles and catch a new friend. A trainer learns by doing!'],
+                ['OAK', "Oh, and my aide Quinn is out in the meadow testing new trainers. Pass her Pokemon quiz and she'll share some supplies!"],
+                ['PLAYER', "Let's go, {partner}!"]
             ],
             moments: {
                 1: '{cry} ({partner} sniffs the wildflowers, the bulb on its back swaying happily.)',
@@ -142,39 +161,50 @@ window.GameData = (function () {
             },
             objectives: [
                 { type: 'win', count: 2, label: 'Win 2 battles' },
-                { type: 'catch', count: 1, label: 'Catch a Pokemon' }
+                { type: 'catch', count: 1, label: 'Catch a Pokemon' },
+                { type: 'quiz', count: 1, label: "Pass Aide Quinn's quiz" }
+            ],
+            ready: [
+                ['SYS', 'The grass rustles behind you. Someone has been watching your battles...'],
+                ['PARTNER', '{cry} ({partner} spins around, ready for a challenge.)']
             ],
             boss: {
-                kind: 'trainer', who: 'KAI', team: [['RIVAL', 5]], money: 300, iv: 0, smart: 0.3,
+                kind: 'trainer', who: 'KAI', money: 300, iv: 0, smart: 0.3,
+                teams: [[['RIVAL', 5]]],
                 intro: [
-                    ['KAI', "So you're the rookie the Professor picked? I'm Kai. I've been chasing those lights for a week!"],
-                    ['CHOICE', 'Kai sizes you up.', [
-                        ["Let's battle!", [['KAI', 'Ha! I like your guts.']]],
-                        ['Want to team up?', [['KAI', 'Team up? Beat me first, then we will talk.']]]
+                    ['KAI', "Not bad, rookie. I'm Kai. I've been chasing those lights all week while you were sleeping in."],
+                    ['KAI', 'The Professor gave you a Pokemon too, huh? Then you know what happens next.'],
+                    ['CHOICE', 'Kai grins and reaches for a Poke Ball.', [
+                        ["Let's battle!", [['KAI', 'Ha! No hesitation. I like that.']]],
+                        ["Can't we work together?", [['KAI', 'Work together? Beat me first. Then maybe.']]]
                     ]],
-                    ['KAI', 'My {rivalmon} has the type advantage, you know. Go easy? Not a chance!']
+                    ['KAI', "My {rivalmon} has the type advantage. Don't cry when it's over!"]
                 ],
                 win: [
-                    ['KAI', 'Hah... not bad for a rookie. {rivalmon}, you did great.'],
-                    ['PLAYER', '{partner} and I had to give it everything we had!'],
-                    ['PARTNER', '{cry} ({partner} pants, then grins proudly.)'],
-                    ['KAI', 'I found this lens in the grass. It hums whenever those lights are near. Take it.'],
+                    ['KAI', 'Wait, what? We lost to a rookie?! ...{rivalmon}, you did your best.'],
+                    ['PLAYER', '{partner} and I gave it everything we had!'],
+                    ['PARTNER', '{cry} ({partner} puffs out its chest proudly.)'],
+                    ['KAI', "Fine. You earned this. I found it where the first light fell. It hums whenever the lights are close."],
                     ['SYS', 'You received the PRISM LENS!'],
-                    ['KAI', 'Rangers say the lights are brightest in Whispering Woods. Race you there!']
+                    ['KAI', 'Ranger Hazel says the lights are brightest in Whispering Woods. Last one there is a Slowpoke!']
                 ],
-                lose: [['KAI', 'Come back when you are stronger. The lights will not wait forever!']]
+                lose: [['KAI', "Told you! Train up and come find me, rookie. The lights won't wait."]]
             },
-            reward: { item: 'PRISM LENS' }
+            reward: { item: 'PRISM LENS' },
+            recap: 'You and {partner} beat your new rival Kai in Sunny Meadow and received the Prism Lens, which hums whenever the violet lights are near.'
         },
         {
             area: 'forest', title: 'Whispers in the Woods', npc: 'HAZEL',
+            goal: 'Ranger Hazel says something glowing violet is terrifying the Bug Pokemon of Whispering Woods. Follow the trail with your Prism Lens.',
             intro: [
-                ['HAZEL', 'Hold it, trainer! The forest Pokemon are fleeing toward the meadow.'],
-                ['PLAYER', 'Fleeing? From what?'],
-                ['HAZEL', 'Something deep in the trees is glowing violet, and it is driving the Bug Pokemon into a frenzy.'],
+                ['HAZEL', "Hold it, trainer! Turn back. The woods aren't safe today."],
+                ['PLAYER', "We're following the violet lights. This lens hums whenever they're close."],
+                ['HAZEL', 'A Prism Lens? Then the old stories are true...'],
+                ['HAZEL', 'Something deep in the trees is glowing violet. Every Bug Pokemon near it has gone wild with fear.'],
                 ['MOMENT'],
-                ['HAZEL', 'Your Prism Lens can pick up the trail. SEARCH the undergrowth for glowing traces.'],
-                ['PLAYER', 'Got it. Stay close, {partner}.']
+                ['HAZEL', "If you're set on helping, SEARCH the undergrowth. Your lens can pick up the glowing trail."],
+                ['HAZEL', 'And if you find a Pokemon stuck or hurt out there, help it. A scared Pokemon never forgets a kind hand.'],
+                ['PLAYER', "Stay close, {partner}. We'll find it."]
             ],
             moments: {
                 1: '{cry} ({partner} looks right at home among the trees.)',
@@ -183,34 +213,44 @@ window.GameData = (function () {
                 25: '{cry} ({partner} twitches its ears at every buzzing sound.)'
             },
             objectives: [
-                { type: 'search', count: 2, label: 'Find glowing traces', clues: ['A trail of glittering dust leads deeper into the trees.', 'A broken branch still pulses with a faint violet light.'] },
-                { type: 'win', count: 3, label: 'Win 3 battles' }
+                { type: 'search', count: 2, label: 'Find glowing traces', clues: ['A trail of glittering violet dust leads deeper into the trees.', 'A broken branch still pulses with violet light. Something big passed through here.'] },
+                { type: 'rescue', count: 1, label: 'Rescue a frightened Pokemon' },
+                { type: 'win', count: 2, label: 'Win 2 battles' }
+            ],
+            ready: [
+                ['SYS', 'The Prism Lens starts to shriek! Something huge is thrashing through the trees nearby...'],
+                ['HAZEL', "That's the source! Careful, {name}. Whatever it is, it's terrified."]
             ],
             boss: {
-                kind: 'guardian', team: [[12, 9]], title: 'FRENZIED BUTTERFREE', iv: 0, smart: 0.3,
+                kind: 'guardian', title: 'FRENZIED', iv: 0, smart: 0.3,
+                options: [[12, 9], [15, 9], [47, 10]],
                 intro: [
-                    ['SYS', 'The Prism Lens shrieks! A huge Butterfree swoops down, its wings glowing violet!'],
-                    ['PLAYER', "It's not angry... it's in pain. {partner}, let's calm it down!"]
+                    ['SYS', 'A huge {guardian} bursts out of the undergrowth, glowing violet!'],
+                    ['PLAYER', "It isn't angry... it's in pain! {partner}, let's calm it down!"]
                 ],
                 win: [
-                    ['SYS', "The violet glow fades from Butterfree's wings. It flutters away, calm again."],
-                    ['HAZEL', 'You did it! And look where it fell... a real Prism Shard.'],
-                    ['PARTNER', '{cry} ({partner} nudges the glittering shard toward you.)'],
+                    ['SYS', 'The violet glow drains out of {guardian}. It blinks, calm at last, and slips away into the trees.'],
+                    ['HAZEL', 'You did it! And look what it was carrying...'],
+                    ['PARTNER', '{cry} ({partner} nudges a glittering crystal toward you.)'],
                     ['SYS', 'You received PRISM SHARD 1/7!'],
-                    ['HAZEL', 'I saw people in dark coats with strange machines heading for the coast. Be careful.']
+                    ['HAZEL', "A shard of the Prism. The legends say the Prism kept the region's weather in balance."],
+                    ['HAZEL', "One more thing. I saw people in black coats hauling a machine toward Azure Coast. That's no coincidence."]
                 ],
-                lose: [['SYS', 'Butterfree drove you back. Heal up and try again!']]
+                lose: [['SYS', '{guardian} drove you back! Heal up at a Pokemon Center and try again.']]
             },
-            reward: { shard: 1 }
+            reward: { shard: 1 },
+            recap: 'In Whispering Woods you calmed a frenzied {guardian} and found the first Prism Shard. Ranger Hazel saw black-coated strangers heading for the coast.'
         },
         {
             area: 'coast', title: 'Tides of Eclipse', npc: 'ODE',
+            goal: 'The tide at Azure Coast has pulled back since strangers in black coats set up a machine on the rocks. Find out who they are.',
             intro: [
-                ['ODE', "Thirty years I've fished this coast, and I've never seen the tide pull back like this."],
-                ['ODE', 'Folks in black coats set up a machine on the rocks. Since then the Water Pokemon have gone wild.'],
+                ['ODE', "Thirty years I've fished Azure Coast. Never once seen the tide pull back this far."],
+                ['ODE', "Folks in black coats set up a big humming machine on the rocks. Every Water Pokemon's been jumpy since."],
+                ['PLAYER', 'Black coats... Ranger Hazel saw them too.'],
                 ['MOMENT'],
-                ['PLAYER', 'Black coats... the same people the ranger saw.'],
-                ['ODE', "Toughen up out there, and make friends with a Water-type. You'll need one."]
+                ['ODE', "If you're gonna poke around, make friends with a Water-type first. The sea respects those who respect it."],
+                ['ODE', "And cast a line now and then. Whatever bites tells you how the sea is feeling."]
             ],
             moments: {
                 1: '{cry} ({partner} stretches out in the warm sand, soaking up the sun.)',
@@ -219,34 +259,46 @@ window.GameData = (function () {
                 25: '{cry} ({partner} eyes the water nervously and hops onto your shoulder.)'
             },
             objectives: [
-                { type: 'win', count: 4, label: 'Win 4 battles' },
-                { type: 'catch', count: 1, types: ['water'], label: 'Catch a Water-type' }
+                { type: 'fishing', count: 2, label: 'Reel in 2 catches' },
+                { type: 'catch', count: 1, types: ['water'], label: 'Catch a Water-type' },
+                { type: 'win', count: 3, label: 'Win 3 battles' }
+            ],
+            ready: [
+                ['ODE', 'Psst! Over by the rocks. One of those coat-wearers is fiddling with the machine.'],
+                ['PLAYER', "Then it's time we asked some questions. Ready, {partner}?"]
             ],
             boss: {
-                kind: 'trainer', who: 'ROOK', team: [[72, 13], [98, 14]], money: 600, iv: 12, smart: 0.6,
+                kind: 'trainer', who: 'ROOK', money: 600, iv: 12, smart: 0.6,
+                teams: [[[72, 13], [98, 14]], [[109, 12], [90, 13]], [[23, 13], [118, 14]]],
                 intro: [
-                    ['ROOK', 'Hey! This beach is closed by order of Team Eclipse.'],
-                    ['PLAYER', "You're the ones hurting the Pokemon here!"],
-                    ['ROOK', 'We are collecting the light of the Prism. Every shard makes our leader stronger. Now scram!']
+                    ['ROOK', 'Hey, hey! Beach is closed. Official Team Eclipse business.'],
+                    ['PLAYER', 'Your machine is hurting the Pokemon here!'],
+                    ['ROOK', "It's a Tide Siphon, kid. Pulls the Prism's light out of the sea. Every shard makes our leader stronger."],
+                    ['ROOK', "Ugh, why am I telling you this? Admin Vex is gonna flatten me. Just... battle!"]
                 ],
                 win: [
-                    ['ROOK', 'No way... beaten by a kid?'],
-                    ['ROOK', "Whatever. Admin Vex is already digging in Sunset Canyon. You're too late!"],
-                    ['SYS', 'Rook dropped something. You received PRISM SHARD 2/7!'],
-                    ['PLAYER', 'Team Eclipse... we have to stop them, {partner}.'],
-                    ['PARTNER', '{cry}']
+                    ['ROOK', "Beaten by a kid... Vex is gonna make me scrub the airship for a month."],
+                    ['PLAYER', 'Who is Vex? What is Team Eclipse after?'],
+                    ['ROOK', "Like I'd tell you! ...Vex is digging up ruins in Sunset Canyon, okay? Leave me alone!"],
+                    ['SYS', 'Rook drops something as he flees. You received PRISM SHARD 2/7!'],
+                    ['SYS', 'With a sputter, the Tide Siphon dies. Out on the water, the waves rush back to the shore.'],
+                    ['ODE', "Would you look at that. The tide's coming home. Thank you, kid."]
                 ],
-                lose: [['ROOK', 'Ha! Team Eclipse always wins. Get lost!']]
+                lose: [['ROOK', 'Ha! Team Eclipse one, kid zero! Now scram before Vex sees you.']]
             },
-            reward: { shard: 2 }
+            reward: { shard: 2 },
+            recap: 'At Azure Coast you beat Grunt Rook of Team Eclipse, shut down their Tide Siphon and recovered Shard 2. Team Eclipse is collecting the shards for their leader.'
         },
         {
             area: 'canyon', title: 'Echoes of the Ancients', npc: 'BRAM',
+            goal: 'Team Eclipse is prying apart the ruins of Sunset Canyon. Read the ancient glyphs before they are destroyed.',
             intro: [
-                ['BRAM', 'Ho there! These ruins are older than any map. The carvings speak of a Prism that kept the regions in balance.'],
-                ['BRAM', 'Team Eclipse has been prying the walls apart. Read the glyphs before they are gone!'],
-                ['MOMENT'],
-                ['PLAYER', 'A Prism that keeps the balance... and they are breaking it apart.']
+                ['BRAM', 'Ho there, young trainer! Mind your step. These ruins are older than any map.'],
+                ['BRAM', 'The carvings tell of a great Prism that kept the seasons in balance, and seven lights that guarded it.'],
+                ['PLAYER', 'Seven lights... and seven shards. Team Eclipse is collecting them!'],
+                ['BRAM', "Then read the glyphs before they're gone. Those vandals have been prying the walls apart."],
+                ['BRAM', 'The canyon floor hides relics too. Where the ground looks soft, DIG! Fossils, old coins... you never know.'],
+                ['MOMENT']
             ],
             moments: {
                 1: '{cry} ({partner} wilts a little in the dry heat. You share your water.)',
@@ -255,37 +307,47 @@ window.GameData = (function () {
                 25: '{cry} ({partner} traces the old carvings with a curious paw.)'
             },
             objectives: [
-                { type: 'search', count: 3, label: 'Read the ruin glyphs', clues: ['A glyph shows seven lights circling a great crystal.', 'A glyph shows a shadow swallowing the moon.', 'A glyph shows a trainer and a Pokemon holding the crystal together.'] },
-                { type: 'win', count: 4, label: 'Win 4 battles' }
+                { type: 'search', count: 3, label: 'Read the ruin glyphs', clues: ['A glyph shows seven lights circling a great crystal.', 'A glyph shows a shadow swallowing the moon, and every Pokemon falling silent.', 'A glyph shows a trainer and a Pokemon holding the crystal together.'] },
+                { type: 'dig', count: 2, label: 'Dig up 2 relics' },
+                { type: 'win', count: 3, label: 'Win 3 battles' }
+            ],
+            ready: [
+                ['SYS', 'Footsteps echo through the canyon. Someone has been following your trail...'],
+                ['KAI', 'Took you long enough, rookie!']
             ],
             boss: {
-                kind: 'trainer', who: 'KAI', team: [[17, 16], [56, 15], ['RIVAL', 17]], money: 900, iv: 10, smart: 0.55,
+                kind: 'trainer', who: 'KAI', money: 900, iv: 10, smart: 0.55,
+                teams: [[[17, 16], [56, 15], ['RIVAL', 17]], [[21, 17], [66, 15], ['RIVAL', 17]], [[84, 16], [27, 15], ['RIVAL', 17]]],
                 intro: [
-                    ['KAI', 'You read the glyphs too? Then you know. Seven shards, one Prism.'],
-                    ['CHOICE', 'Kai: "Why do you keep pushing forward?"', [
-                        ['To protect the Pokemon.', [['KAI', 'Heh. Spoken like a real trainer.']]],
-                        ['To get stronger with {partner}.', [['KAI', 'Then show me how strong you two have become!']]]
+                    ['KAI', 'You read the glyphs too? Then you know. Seven shards, one Prism. Whoever holds it controls the weather itself.'],
+                    ['KAI', "Team Eclipse's machines scared every Pokemon off my family's farm. I'm not letting them win."],
+                    ['CHOICE', 'Kai: "So why are YOU still chasing this?"', [
+                        ['To protect the Pokemon.', [['KAI', '...Yeah. Me too, honestly.']]],
+                        ['To get stronger with {partner}.', [['KAI', "Then show me how strong you two have gotten!"]]]
                     ]],
-                    ['KAI', "I'm not letting Team Eclipse get them first... and I'm not holding back against you either!"]
+                    ['KAI', "Either way, I'm not holding back. Show me you can handle what's coming!"]
                 ],
                 win: [
-                    ['KAI', "...You've gotten really strong. You and {partner} move like one."],
-                    ['PLAYER', 'Your {rivalmon} too. You trained hard.'],
-                    ['KAI', 'Okay. Truce. Take the shard I found.'],
+                    ['KAI', "...You've gotten seriously strong. You and {partner} move like one Pokemon."],
+                    ['PLAYER', "Your {rivalmon} too. You've trained hard."],
+                    ['KAI', "Okay. Truce. You take this shard. It's safer with you than with me."],
                     ['SYS', 'You received PRISM SHARD 3/7!'],
-                    ['KAI', 'Vex headed into Misty Marsh with some kind of storm machine. Let us stop them, together.']
+                    ['KAI', "Vex dragged a storm machine into Misty Marsh. Let's stop it. Together this time."]
                 ],
-                lose: [['KAI', 'Not yet! Train harder and come back.']]
+                lose: [['KAI', "Not yet. If you can't beat me, you can't beat Team Eclipse. Train harder!"]]
             },
-            reward: { shard: 3 }
+            reward: { shard: 3 },
+            recap: 'In Sunset Canyon the glyphs revealed the legend of the Prism. Kai told you why he fights Team Eclipse, and after your battle the two of you became allies. Shard 3 recovered.'
         },
         {
             area: 'marsh', title: 'Storm Signal', npc: 'KAI',
+            goal: "Admin Vex's storm machine has trapped Misty Marsh in endless rain. Find it with Kai and shut it down.",
             intro: [
-                ['KAI', "This rain hasn't stopped in days. The storm machine must be hidden in the reeds."],
+                ['KAI', "This rain hasn't stopped in four days. Vex's storm machine has to be somewhere in the reeds."],
+                ['PLAYER', "The wild Pokemon look exhausted. They can't rest with all this thunder."],
                 ['MOMENT'],
-                ['PLAYER', 'The wild Pokemon look exhausted from all this thunder.'],
-                ['KAI', 'Then we end it fast. Stay sharp!']
+                ['KAI', "Then we end it fast. I'll take the east bank, you take the west. Shout if you see a black coat!"],
+                ['KAI', "And if the flood has stranded any Pokemon, get them out. The storm isn't their fault."]
             ],
             moments: {
                 1: '{cry} ({partner} perks up in the rain, its leaves glistening.)',
@@ -294,33 +356,47 @@ window.GameData = (function () {
                 25: "{cry} ({partner}'s cheeks spark each time lightning flashes.)"
             },
             objectives: [
-                { type: 'win', count: 5, label: 'Win 5 battles' },
+                { type: 'rescue', count: 2, label: 'Rescue stranded Pokemon' },
+                { type: 'win', count: 4, label: 'Win 4 battles' },
                 { type: 'catch', count: 1, label: 'Catch a Pokemon' }
             ],
+            ready: [
+                ['SYS', 'A red light blinks through the fog. A tower of humming metal stands at the heart of the marsh.'],
+                ['KAI', 'There it is! And look who is guarding it...']
+            ],
             boss: {
-                kind: 'trainer', who: 'VEX', team: [[88, 20], [109, 20], [81, 21], [24, 22]], money: 1400, iv: 18, smart: 0.75,
+                kind: 'trainer', who: 'VEX', money: 1400, iv: 18, smart: 0.75,
+                teams: [[[88, 20], [109, 20], [81, 21], [24, 22]], [[24, 20], [109, 21], [81, 21], [88, 22]], [[41, 21], [88, 21], [81, 22], [109, 22]]],
                 intro: [
-                    ['VEX', 'So you are the pest who keeps beating my grunts.'],
-                    ['VEX', 'This storm feeds the shards to our leader, Nyx. One child will not change that.'],
-                    ['PLAYER', "I'm not alone. {partner}, let's go!"]
+                    ['VEX', "So you're the pest who keeps beating my grunts. Rook won't stop whining about you."],
+                    ['VEX', "This storm pulls the Prism's light from the sky itself. Every bolt brings Nyx closer to her dream."],
+                    ['CHOICE', 'Vex: "Walk away now, child."', [
+                        ['Never!', [['VEX', 'Brave. Foolish, but brave.']]],
+                        ['What does Nyx want?', [['VEX', 'A quiet world. No more storms. No more battles. No more pain. Is that so terrible?']]]
+                    ]],
+                    ['PLAYER', "Not like this. {partner}, let's go!"]
                 ],
                 win: [
-                    ['VEX', 'Impossible! My storm engine...!'],
-                    ['SYS', 'The machine sputters and dies. For the first time in days, the clouds break.'],
-                    ['VEX', 'Enjoy your little victory. Nyx is on Frostpeak, waking something ancient.'],
-                    ['SYS', 'You received PRISM SHARD 4/7!']
+                    ['VEX', 'Impossible... my storm engine!'],
+                    ['SYS', 'The machine sputters and dies. For the first time in days, the clouds break apart.'],
+                    ['VEX', 'Enjoy your little victory. Nyx is already on Frostpeak, waking something ancient beneath the ice.'],
+                    ['SYS', 'You received PRISM SHARD 4/7!'],
+                    ['KAI', 'A quiet world... What did Vex mean by that?']
                 ],
-                lose: [['VEX', 'Run home, child. The storm is only getting started.']]
+                lose: [['VEX', 'Run home. The storm is only getting started.']]
             },
-            reward: { shard: 4 }
+            reward: { shard: 4 },
+            recap: "In Misty Marsh you defeated Admin Vex and shut down the storm engine. You learned that Team Eclipse's leader, Nyx, dreams of a 'quiet world'. Shard 4 recovered."
         },
         {
             area: 'snow', title: 'The Frozen Song', npc: 'HAZEL',
+            goal: 'Nyx has woken an ancient guardian beneath the frozen lake on Frostpeak. Follow its song and set it free.',
             intro: [
-                ['HAZEL', 'You made it up the mountain! Listen... the ice is singing.'],
-                ['HAZEL', 'Team Eclipse woke an ancient guardian under the snow. It is trapped in the same frenzy as that Butterfree.'],
+                ['HAZEL', 'You made it up Frostpeak! Listen... can you hear it? The ice is singing.'],
+                ['HAZEL', "Team Eclipse broke open the frozen lake. There's an ancient Pokemon down there, trapped in the same frenzy as the woods."],
                 ['MOMENT'],
-                ['HAZEL', 'Find where the song is strongest. SEARCH near the frozen pines.']
+                ['HAZEL', 'Follow the song. SEARCH near the frozen pines, and stay warm!'],
+                ['HAZEL', "One more thing: the wild Pokemon are starving in this cold. If you find a berry bush, gather what you can for my shelter."]
             ],
             moments: {
                 1: '{cry} ({partner} huddles against you to stay warm.)',
@@ -330,31 +406,44 @@ window.GameData = (function () {
             },
             objectives: [
                 { type: 'search', count: 2, label: 'Trace the frozen song', clues: ['The ice hums louder near the tallest pine.', 'Violet light shines up through a crack in the frozen lake.'] },
-                { type: 'win', count: 5, label: 'Win 5 battles' }
+                { type: 'forage', count: 2, label: 'Gather berries for the shelter' },
+                { type: 'win', count: 4, label: 'Win 4 battles' }
+            ],
+            ready: [
+                ['SYS', 'The song becomes a roar. Cracks race across the frozen lake!'],
+                ['HAZEL', "It's waking up! {name}, get back!"]
             ],
             boss: {
-                kind: 'guardian', team: [[131, 28]], title: 'ANCIENT LAPRAS', iv: 31, smart: 0.85,
+                kind: 'guardian', title: 'ANCIENT', iv: 31, smart: 0.85,
+                options: [[131, 28], [87, 26], [91, 31], [124, 27]],
                 intro: [
-                    ['SYS', 'The ice cracks open! An ancient Lapras rises from the lake, glowing violet!'],
-                    ['PLAYER', "Its song sounds so sad... We'll set you free!"]
+                    ['SYS', 'The ice explodes upward! An ancient {guardian} rises from the lake, wreathed in violet light!'],
+                    ['PLAYER', "Its cry sounds so sad... Hang on, we'll set you free!"]
                 ],
                 win: [
-                    ['SYS', 'Lapras lets out a gentle song. The violet light drains away.'],
-                    ['HAZEL', 'It is thanking you. And look... a shard was frozen inside the ice.'],
+                    ['SYS', '{guardian} lets out a long, gentle note. The violet light melts away like frost in the sun.'],
+                    ['HAZEL', "It's thanking you. And look, a shard was frozen right in the heart of the lake."],
                     ['SYS', 'You received PRISM SHARD 5/7!'],
-                    ['HAZEL', 'Nyx means to finish this under the full moon on the plains. Hurry!']
+                    ['SYS', 'High on the ridge, a figure in a long violet coat watches you in silence.'],
+                    ['NYX', 'You freed it. How sentimental. We will meet under the full moon, little trainer.'],
+                    ['HAZEL', "That was Nyx herself. If she's heading for Moonlit Plains, the full moon is tomorrow night. Hurry!"]
                 ],
-                lose: [['SYS', 'The ancient Lapras is too strong for now. Warm up and try again!']]
+                lose: [['SYS', 'The ancient {guardian} is too strong for now. Warm up and try again!']]
             },
-            reward: { shard: 5 }
+            reward: { shard: 5 },
+            recap: 'On Frostpeak Trail you freed an ancient {guardian} trapped beneath the ice and recovered Shard 5. For the first time, you saw Nyx herself.'
         },
         {
             area: 'night', title: 'Night of the Eclipse', npc: 'KAI',
+            goal: 'Nyx plans to use the full moon over Moonlit Plains to power the Eclipse. Get there before Team Eclipse does.',
             intro: [
-                ['KAI', 'There! Under the moon, the shards are glowing on their own.'],
-                ['KAI', 'Ghost Pokemon are drawn to the light. Clear a path and I will hold off the grunts.'],
-                ['PLAYER', 'Kai... thanks. For everything.'],
-                ['KAI', "Don't get sappy on me. We're not done yet!"],
+                ['KAI', 'There! Under the moon, the shards in your bag are glowing on their own.'],
+                ['SYS', 'A call comes in from Professor Oak.'],
+                ['OAK', '{name}, listen carefully. I know who Nyx is. She was my assistant, years ago.'],
+                ['OAK', 'She lost her first Pokemon in a terrible storm. Ever since, she has believed the world would be kinder if it were... still.'],
+                ['PLAYER', 'So she wants to stop everything. Storms, battles... even Pokemon being free.'],
+                ['KAI', "Sad story. Doesn't make it right. Clear a path through the Ghost Pokemon. I'll handle the grunts!"],
+                ['KAI', "Out here you'll only see shadows. Learn to tell who's who before something jumps you."],
                 ['MOMENT']
             ],
             moments: {
@@ -364,32 +453,44 @@ window.GameData = (function () {
                 25: '{cry} ({partner} climbs onto your shoulder and nuzzles your cheek.)'
             },
             objectives: [
-                { type: 'win', count: 6, label: 'Win 6 battles' },
+                { type: 'silhouette', count: 2, label: 'Name 2 Pokemon in the dark' },
+                { type: 'win', count: 5, label: 'Win 5 battles' },
                 { type: 'catch', count: 1, types: ['ghost', 'psychic', 'poison', 'normal', 'fairy'], label: 'Catch a night Pokemon' }
             ],
+            ready: [
+                ['SYS', "The moon turns a deep violet. Team Eclipse's banner snaps in the wind on top of the hill."],
+                ['VEX', "You again! Then you'll have front-row seats for the Eclipse."]
+            ],
             boss: {
-                kind: 'trainer', who: 'VEX', team: [[42, 29], [93, 30], [97, 30], [110, 31], [24, 30]], money: 2000, iv: 22, smart: 0.85,
+                kind: 'trainer', who: 'VEX', money: 2000, iv: 22, smart: 0.85,
+                teams: [[[42, 29], [93, 30], [97, 30], [110, 31], [24, 30]], [[42, 29], [89, 29], [93, 30], [97, 30], [24, 30]], [[24, 29], [93, 30], [110, 30], [97, 31], [42, 30]]],
                 intro: [
-                    ['VEX', 'You again! Then you will be the first to witness the Eclipse.'],
-                    ['PLAYER', 'Not tonight, Vex!']
+                    ['VEX', "Every shard you've taken from us, I'll take back tonight."],
+                    ['PLAYER', "They were never yours, Vex. Nyx is hurting everyone!"],
+                    ['VEX', "Nyx gave me a home when no one else would. I won't let a child ruin her dream!"]
                 ],
                 win: [
-                    ['VEX', 'Gah... Nyx! Nyx, they are coming!'],
+                    ['VEX', "...Gah. Nyx, I'm sorry."],
                     ['SYS', 'You received PRISM SHARD 6/7!'],
-                    ['KAI', "Vex ran into the Crystal Cavern. That's where the Prism's heart must be."]
+                    ['VEX', "She's gone into Crystal Cavern, to the Prism's heart. If she joins the shards, there's no going back. Not even for her."],
+                    ['KAI', 'Vex... you sound worried about her.'],
+                    ['VEX', '...Just stop her. Please.']
                 ],
                 lose: [['VEX', 'The moon belongs to Team Eclipse!']]
             },
-            reward: { shard: 6 }
+            reward: { shard: 6 },
+            recap: 'Under the full moon, Professor Oak revealed that Nyx was once his assistant. You defeated Vex again, and Vex begged you to stop Nyx before it was too late. Shard 6 recovered.'
         },
         {
             area: 'cave', title: 'Heart of the Prism', npc: 'OAK',
+            goal: "Nyx is at the Prism's heart deep in Crystal Cavern. Stop her before she plunges every region into endless night.",
             intro: [
                 ['OAK', 'Can you hear me, {name}? The readings from the cavern are off the charts!'],
-                ['OAK', "The Prism's heart is down there. If Nyx joins the shards to it, every region will fall into endless night."],
-                ['PLAYER', 'We can do this, Professor. {partner} and I have come too far to stop now.'],
+                ['OAK', "If Nyx joins the shards to the Prism's heart, every region will fall into an endless, silent night."],
+                ['PLAYER', "We won't let that happen. {partner} and I have come too far."],
                 ['MOMENT'],
-                ['OAK', 'Then go. I am counting on you... both of you.']
+                ['OAK', 'A Black Belt named Jun trains at the cavern mouth. Train with him before you face Nyx.'],
+                ['OAK', 'Then go. And {name}... if you can, bring her home.']
             ],
             moments: {
                 1: "{cry} ({partner}'s bulb glows softly, lighting the way.)",
@@ -399,42 +500,57 @@ window.GameData = (function () {
             },
             objectives: [
                 { type: 'search', count: 3, label: 'Locate the Prism core', clues: ['The crystals here pulse in time, like a heartbeat.', 'A tunnel of violet light opens deeper in the cave.', 'You can feel the core humming just ahead.'] },
-                { type: 'win', count: 5, label: 'Win 5 battles' }
+                { type: 'training', count: 1, label: 'Train with Black Belt Jun' },
+                { type: 'win', count: 4, label: 'Win 4 battles' }
+            ],
+            ready: [
+                ['SYS', "A wall of crystal parts like a curtain. Violet light pours from the cavern's heart."],
+                ['NYX', "Come in, little trainer. I've been expecting you."]
             ],
             boss: {
-                kind: 'trainer', who: 'NYX', team: [[42, 34], [24, 34], [97, 35], [94, 36], [148, 37]], money: 5000, iv: 20, smart: 0.9,
+                kind: 'trainer', who: 'NYX', money: 5000, iv: 20, smart: 0.9,
+                teams: [[[42, 34], [24, 34], [97, 35], [94, 36], [148, 37]], [[89, 32], [93, 34], [97, 34], [94, 36], [148, 37]], [[110, 33], [24, 34], [122, 34], [94, 36], [148, 37]]],
                 intro: [
-                    ['NYX', 'So you are the trainer who gathered my shards for me. How thoughtful.'],
-                    ['NYX', 'With the Prism I will silence this noisy world. Let your Pokemon fall silent first!'],
-                    ['CHOICE', 'Nyx raises the final shard.', [
-                        ['Pokemon are not tools!', [['NYX', 'Brave words. Let us see if they survive the dark.']]],
-                        ['Give back the shards!', [['NYX', 'Take them from me... if you can.']]]
-                    ]]
+                    ['NYX', "So you're the one who gathered my shards for me. How thoughtful."],
+                    ['NYX', 'Storms. Battles. Fear. I will silence all of it. No Pokemon will ever be hurt again.'],
+                    ['CHOICE', 'Nyx raises the last shard.', [
+                        ["Pokemon aren't tools!", [['NYX', "No. They're fragile. That's why they need protecting."]]],
+                        ["You're scared of losing them.", [['NYX', '...Be quiet. Be QUIET!']]]
+                    ]],
+                    ['NYX', 'Then I will show you the silence of the Eclipse!']
                 ],
                 win: [
-                    ['NYX', '...Your Pokemon fought for you, not because you commanded them. I never understood that.'],
+                    ['NYX', "Why won't they stay down? They keep fighting for you, even when they're hurt."],
+                    ['PLAYER', "Because we're in this together. That's what a partner is."],
+                    ['SYS', 'The Prism core flares! Shards of violet light whip through the cavern!'],
+                    ['SYS', "Nyx's Dragonair throws itself in front of her, shielding her from the blast."],
+                    ['NYX', "Dragonair! You... you chose to protect me. Not because I told you to."],
                     ['SYS', 'You received PRISM SHARD 7/7!'],
-                    ['SYS', 'The seven shards rise and join the Prism core. Warm light floods the cavern.'],
+                    ['SYS', 'The seven shards rise and join the Prism core. Warm, golden light floods the cavern.'],
                     ['PARTNER', '{cry} ({partner} leaps into your arms!)'],
-                    ['PLAYER', 'We did it, {partner}... we really did it!'],
-                    ['OAK', 'Every region is calm again. I am so proud of you, Champion of the Prism!'],
-                    ['KAI', "Don't think this means you're done. There are still rare Pokemon out there. Let's keep exploring!"]
+                    ['OAK', 'The readings are calm! Every region is calm! {name}, you did it!'],
+                    ['NYX', "The Professor always said the bond was the strongest force there is. I didn't want to believe him."],
+                    ['NYX', "...Maybe it's time I went home and helped him fix what I broke."],
+                    ['KAI', "Don't think this means you're done, Champion. There are still rare Pokemon out there. Race you!"]
                 ],
-                lose: [['NYX', 'Silence suits you. Come back when you have something to prove.']]
+                lose: [['NYX', 'Silence suits you. Come back when you understand what you are protecting.']]
             },
-            reward: { shard: 7 }
+            reward: { shard: 7 },
+            recap: "Deep in Crystal Cavern you defeated Nyx. When her Dragonair chose to protect her, she finally understood. The Prism was restored, and you became Champion of the Prism!"
         }
     ];
 
     // Little scenes between you and your partner (anime style)
     const BOND = {
         firstWin: [['PARTNER', '{cry} ({partner} looks back at you, beaming.)'], ['PLAYER', "That's our first win, {partner}! Many more to come!"]],
-        firstCatch: [['PLAYER', 'We caught one! Welcome to the team!'], ['PARTNER', '{cry} ({partner} greets its new teammate.)']],
-        level10: [['PLAYER', "{partner}, you're getting stronger every day."], ['PARTNER', '{cry} ({partner} flexes proudly.)']],
-        level20: [['PARTNER', '{cry} ({partner} stares at the horizon, eager for the next challenge.)'], ['PLAYER', 'Ready for anything, right?']],
-        level30: [['PLAYER', 'Remember when we first met? Look how far we have come.'], ['PARTNER', '{cry} ({partner} leans against you happily.)']],
-        evolved: [['PLAYER', '{partner}... you look amazing! Still the same partner, though.'], ['PARTNER', '{cry}']],
-        fainted: [['PLAYER', '{partner}! Are you okay? You were so brave...'], ['PARTNER', '{cry}... ({partner} smiles weakly. A rest will do it good.)']]
+        firstCatch: [['PLAYER', 'We caught one! Welcome to the team!'], ['PARTNER', '{cry} ({partner} sniffs its new teammate, then gives it a friendly nudge.)']],
+        firstTrainer: [['PLAYER', 'Our first real trainer battle, and we won!'], ['PARTNER', '{cry} ({partner} does a little victory dance.)']],
+        level10: [['PLAYER', "{partner}, you're getting stronger every day."], ['PARTNER', '{cry} ({partner} flexes proudly, then trips over its own feet.)']],
+        level20: [['PARTNER', '{cry} ({partner} stares at the horizon, eager for the next challenge.)'], ['PLAYER', 'Ready for anything, right partner?']],
+        level30: [['PLAYER', 'Remember the day we met in the lab? Look how far we have come.'], ['PARTNER', '{cry} ({partner} leans against you happily.)']],
+        evolved: [['PLAYER', '{partner}... you look amazing! Still the same partner, though.'], ['PARTNER', '{cry} ({partner} grins. Its voice is deeper now, but the grin is the same.)']],
+        fainted: [['PLAYER', '{partner}! Are you okay? You were so brave...'], ['PARTNER', '{cry}... ({partner} smiles weakly. A rest will do it good.)']],
+        teamFull: [['PLAYER', 'Six Pokemon! Our team is complete.'], ['PARTNER', '{cry} ({partner} stands proudly at the front of the group.)']]
     };
 
     // ------------------------------------------------------------------ items (prices follow the main series)
@@ -456,7 +572,7 @@ window.GameData = (function () {
 
     // ------------------------------------------------------------------ area flavour
     const FLAVOR = {
-        meadow: ['Wildflowers sway in the warm breeze.', 'A Pidgey lands nearby, then flutters off.', 'You hear the distant hum of the strange lights.'],
+        meadow: ['Wildflowers sway in the warm breeze.', 'A wild {wild} peeks out of the grass, then scurries away.', 'You hear the distant hum of the strange lights.'],
         forest: ['Sunlight filters through the leaves.', 'Something rustles high in the branches.', 'A faint violet glimmer fades between the trees.'],
         coast: ['Waves crash against the rocks.', 'The tide is strangely low today.', 'Seagulls cry overhead.'],
         canyon: ['Hot wind whistles through the canyon walls.', 'Ancient carvings line the cliffs.', 'A tumbleweed rolls past.'],

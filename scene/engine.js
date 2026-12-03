@@ -91,7 +91,7 @@
         return {
             key, style, url: null, urlOverride: null, x: 0, y: 0, scale: 1, flip: false,
             ox: 0, oy: 0, lift: 0, sx: 1, sy: 1, rot: 0, walk: 0, flash: 0, alpha: 1, sink: 0, hidden: false,
-            silhouette: null, silA: 0, glow: 0, glowColor: null, aura: null, pivot: 'feet',
+            silhouette: null, silA: 0, shade: 0, glow: 0, glowColor: null, aura: null, pivot: 'feet',
             ph: Math.random() * TAU, hopT: 2, lookT: 5, lookBack: false, walkPhase: 0, lastContact: 0
         };
     }
@@ -179,7 +179,7 @@
         const { trainer: T, partner: P, wild: W, ally: A, npc: N, foe: F } = S.actors;
         if (S.walkV > 1) { stepWalk(T, S.camDX); stepWalk(P, S.camDX * 1.1); P.lookBack = false; }
         for (const a of [T, N, F]) {
-            if (a.walk) bipedPose(a);
+            if (a.walk) { if (a.style === 'hop') hopPose(a, 3); else bipedPose(a); }
             else a.sy *= 1 + Math.sin(S.t * 2.2 + a.ph) * 0.012;
         }
         if (P.walk) {
@@ -262,6 +262,7 @@
         if (light.tint && light.tintA) { tg.fillStyle = SK.rgba(light.tint, light.tintA); tg.fillRect(0, 0, iw, ih); }
         if (A.glow > 0) { tg.fillStyle = SK.rgba(A.glowColor || '#c8ffe0', A.glow); tg.fillRect(0, 0, iw, ih); }
         if (A.silhouette && A.silA > 0) { tg.fillStyle = SK.rgba(A.silhouette, A.silA); tg.fillRect(0, 0, iw, ih); }
+        if (A.shade > 0) { tg.fillStyle = SK.rgba('#17142a', A.shade); tg.fillRect(0, 0, iw, ih); }
         if (A.flash > 0) { tg.fillStyle = `rgba(255,255,255,${A.flash})`; tg.fillRect(0, 0, iw, ih); }
         tg.globalCompositeOperation = 'source-over';
 
@@ -826,21 +827,45 @@
             await Promise.all([walkT, walkP]);
         }),
 
-        // A story character walks in from the right and stands on the path
-        npcEnter: busy(async url => {
+        // A story character walks in from the right and stands on the path.
+        // opts.mon: it is a Pokemon (bounding gait). opts.shade: drawn as a dark silhouette.
+        npcEnter: busy(async (url, opts = {}) => {
             const N = S.actors.npc;
             N.url = url; N.hidden = false; N.alpha = 1;
+            N.style = opts.mon ? 'hop' : 'biped';
+            N.shade = opts.shade ? 1 : 0;
             await spriteReady(url);
             S.npcOn = true;
-            await walkTo(N, S.VW * 0.35, 0, 1.2, ease.outQuad);
-            FX.emote(S, N, '!', 0.8);
+            await walkTo(N, S.VW * 0.35, 0, opts.mon ? 0.9 : 1.2, ease.outQuad);
+            FX.emote(S, N, opts.emote || '!', 0.8);
             await SK.wait(300);
         }),
         npcLeave: busy(async () => {
             const N = S.actors.npc;
             if (!S.npcOn) return;
-            await walkTo(N, 0, S.VW * 0.4, 1.1, ease.inQuad, () => { N.hidden = true; S.npcOn = false; });
+            await walkTo(N, 0, S.VW * 0.4, N.style === 'hop' ? 0.8 : 1.1, ease.inQuad, () => { N.hidden = true; S.npcOn = false; N.shade = 0; });
         }),
+        // The silhouetted visitor steps into the light
+        npcReveal: busy(async () => {
+            const N = S.actors.npc;
+            if (!S.npcOn) return;
+            S.flash = { color: '#ffffff', a: 0.6, decay: 3 };
+            await FX.add(S, { dur: 0.5, update(S, dt, e) { N.shade = 1 - seg(e.t, 0, 0.5); }, end: () => { N.shade = 0; } });
+            FX.sparkle(S, N.x + N.ox, N.y - 10);
+        }),
+        // The visitor disappears in a sparkle (a rescued Pokemon joining you)
+        npcVanish: busy(async () => {
+            const N = S.actors.npc;
+            if (!S.npcOn) return;
+            FX.sparkle(S, N.x + N.ox, N.y - 12);
+            await FX.add(S, { dur: 0.45, update(S, dt, e) { N.alpha = 1 - seg(e.t, 0, 0.45); }, end: () => { N.hidden = true; N.alpha = 1; N.shade = 0; S.npcOn = false; } });
+        }),
+        // A little reaction bubble: who = 'trainer' | 'partner' | 'npc'
+        emote(who, text, dur) {
+            const A = S.actors[who] || S.actors.trainer;
+            if (A.hidden || !A.url) return;
+            FX.emote(S, A, text, dur || 1);
+        },
 
         // Encounter intro. `monPromise` resolves to the first opposing mon (or null).
         // opts.trainerUrl: an opposing trainer walks in, talks (opts.onFoeShown), then sends it out.

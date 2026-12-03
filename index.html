@@ -2,7 +2,15 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#1e1f28">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Poke Adventure">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" href="icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="icon-180.png">
     <title>Pokemon AI Story Adventure</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
@@ -102,27 +110,32 @@
             <div class="game-controls">
                 <div class="control-pad">
                     <button id="main-action-btn" class="action-btn big-btn" onclick="enhancedExploreArea()">
-                        <span class="ico">🌲</span><span class="lbl">EXPLORE AREA</span>
+                        <span class="ico" data-icon="explore"></span><span class="lbl">EXPLORE AREA</span>
                     </button>
                     <div class="sub-actions">
-                        <button onclick="searchForSecrets()"><span class="ico">🔍</span><span class="lbl">SEARCH</span></button>
-                        <button onclick="showMap()"><span class="ico">🗺️</span><span class="lbl">MAP</span></button>
-                        <button onclick="generateAIStory()"><span class="ico">✨</span><span class="lbl">AI STORY</span></button>
+                        <button onclick="searchForSecrets()"><span class="ico" data-icon="search"></span><span class="lbl">SEARCH</span></button>
+                        <button onclick="showMap()"><span class="ico" data-icon="map"></span><span class="lbl">MAP</span></button>
+                        <button onclick="showGuide()"><span class="ico" data-icon="guide"></span><span class="lbl">GUIDE</span></button>
                     </div>
                 </div>
 
                 <!-- Battle Controls (Hidden by default) -->
                 <div id="battle-controls" class="battle-controls" style="display: none;" data-view="main"></div>
 
-                <button class="start-btn" onclick="toggleStartMenu()"><span class="ico">☰</span><span class="lbl">MENU</span></button>
+                <button class="start-btn" onclick="toggleStartMenu()" aria-label="Open menu"><span class="ico" data-icon="ball"></span><span class="lbl">MENU</span><span class="menu-badge" id="menu-badge" hidden></span></button>
             </div>
 
             <!-- Log + chat column -->
             <div class="side-column">
             <div class="side-inner">
+                <!-- Phone tabs: log and Professor share the panel -->
+                <div class="side-tabs" role="tablist" aria-label="Adventure log and Professor chat">
+                    <button id="tab-log" role="tab" aria-selected="true" onclick="setSideTab('log')"><span class="ico" data-icon="journal"></span>LOG</button>
+                    <button id="tab-chat" role="tab" aria-selected="false" onclick="setSideTab('chat')"><span class="ico" data-icon="chat"></span>PROFESSOR<span class="tab-dot" hidden></span></button>
+                </div>
                 <!-- Adventure log -->
                 <section class="panel story-section">
-                    <h3 class="panel-title"><span class="ico">📖</span>ADVENTURE LOG<span class="live-dot" aria-hidden="true"></span></h3>
+                    <h3 class="panel-title"><span class="ico" data-icon="journal"></span>ADVENTURE LOG<span class="live-dot" aria-hidden="true"></span></h3>
                     <div id="objective-bar" class="objective-bar"></div>
                     <div id="story-text" class="story-display" aria-live="polite">
                         </div>
@@ -131,7 +144,7 @@
 
                 <!-- AI Chat -->
                 <section class="panel ai-chat-section">
-                    <h3 class="panel-title chat-title" onclick="toggleChat()"><span class="ico">🤖</span>PROFESSOR CHAT<button id="chat-collapse-btn" class="panel-toggle" onclick="event.stopPropagation(); toggleChat()" aria-expanded="true" aria-label="Collapse Professor Chat">▾</button></h3>
+                    <h3 class="panel-title chat-title" onclick="toggleChat()"><span class="ico" data-icon="chat"></span>PROFESSOR CHAT<button id="chat-collapse-btn" class="panel-toggle" onclick="event.stopPropagation(); toggleChat()" aria-expanded="true" aria-label="Collapse Professor Chat">▾</button></h3>
                     <div id="ai-chat-display" class="ai-chat-display">
                         <div class="ai-message from-prof">Prof. Oak: Hello! I'm your AI Pokemon Professor. Ask me anything about Pokemon, strategies, or your adventure!</div>
                     </div>
@@ -153,32 +166,32 @@
     <div id="start-menu-overlay" class="menu-overlay" style="display: none;" onclick="if (event.target === this) toggleStartMenu()">
         <div class="menu-container" role="dialog" aria-label="System menu">
             <div class="menu-header">
-                <h3>SYSTEM MENU</h3>
+                <h3><span class="hico" data-icon="ball"></span>MENU</h3>
                 <button class="close-btn" onclick="toggleStartMenu()" aria-label="Close menu">✕</button>
             </div>
             <div class="menu-grid">
                 <div class="menu-column">
+                    <h4>TRAINER</h4>
+                    <button onclick="menuDo(showPokemonManager)"><span class="ico" data-icon="party"></span><span class="lbl">Pokemon</span></button>
+                    <button onclick="menuDo(showPokedex)"><span class="ico" data-icon="dex"></span><span class="lbl">Pokedex</span></button>
+                    <button onclick="menuDo(checkInventory)"><span class="ico" data-icon="bag"></span><span class="lbl">Bag</span></button>
+                    <button onclick="menuDo(showTrainerCard)"><span class="ico" data-icon="card"></span><span class="lbl">Trainer Card</span></button>
+                    <button onclick="menuDo(showJournal)"><span class="ico" data-icon="journal"></span><span class="lbl">Journal</span></button>
+                </div>
+                <div class="menu-column">
+                    <h4>TOWN</h4>
+                    <button onclick="menuDo(visitPokemonCenter)"><span class="ico" data-icon="center"></span><span class="lbl">Poke Center</span></button>
+                    <button onclick="menuDo(showPokeMart)"><span class="ico" data-icon="mart"></span><span class="lbl">Poke Mart</span></button>
+                    <button onclick="menuDo(showPCBox)"><span class="ico" data-icon="pc"></span><span class="lbl">PC Box</span></button>
+                    <button onclick="menuDo(showTradingPost)"><span class="ico" data-icon="trade"></span><span class="lbl">Trade</span></button>
+                    <button onclick="menuDo(Quests.open)"><span class="ico" data-icon="board"></span><span class="lbl">Quest Board</span><span class="menu-badge" id="quest-badge" hidden></span></button>
+                </div>
+                <div class="menu-column">
                     <h4>SYSTEM</h4>
-                    <button onclick="menuDo(saveGame)"><span class="ico">💾</span><span class="lbl">Save</span></button>
-                    <button onclick="menuDo(loadGame)"><span class="ico">📁</span><span class="lbl">Load</span></button>
-                    <button id="auto-play-btn" onclick="menuDo(simulateAdventure)"><span class="ico">🚀</span><span class="lbl">Auto Play</span></button>
-                    <button onclick="menuDo(openSettings)"><span class="ico">⚙️</span><span class="lbl">Settings</span></button>
-                    <button id="chat-toggle-btn" onclick="menuDo(toggleChatEnabled)"><span class="ico">🤖</span><span class="lbl">AI Chat: On</span></button>
-                    <button class="danger" onclick="menuDo(newAdventure)"><span class="ico">🆕</span><span class="lbl">Reset</span></button>
-                </div>
-                <div class="menu-column">
-                    <h4>SERVICES</h4>
-                    <button onclick="menuDo(visitPokemonCenter)"><span class="ico">🏥</span><span class="lbl">Center</span></button>
-                    <button onclick="menuDo(showPokeMart)"><span class="ico">🛒</span><span class="lbl">Mart</span></button>
-                    <button onclick="menuDo(showTradingPost)"><span class="ico">🔄</span><span class="lbl">Trade</span></button>
-                </div>
-                <div class="menu-column">
-                    <h4>PLAYER</h4>
-                    <button onclick="menuDo(checkInventory)"><span class="ico">🎒</span><span class="lbl">Bag</span></button>
-                    <button onclick="menuDo(showPokemonManager)"><span class="ico">⚡</span><span class="lbl">Team</span></button>
-                    <button onclick="menuDo(showPokedex)"><span class="ico">📕</span><span class="lbl">Pokedex</span></button>
-                    <button onclick="menuDo(showQuestLog)"><span class="ico">📋</span><span class="lbl">Quests</span></button>
-                    <button onclick="menuDo(showAchievements)"><span class="ico">🏆</span><span class="lbl">Awards</span></button>
+                    <button onclick="menuDo(saveGame)"><span class="ico" data-icon="save"></span><span class="lbl">Save</span></button>
+                    <button onclick="menuDo(openSettings)"><span class="ico" data-icon="gear"></span><span class="lbl">Options</span></button>
+                    <button id="auto-play-btn" onclick="menuDo(simulateAdventure)"><span class="ico" data-icon="auto"></span><span class="lbl">Auto Play</span></button>
+                    <button class="danger" onclick="menuDo(newAdventure)"><span class="ico" data-icon="egg"></span><span class="lbl">New Game</span></button>
                 </div>
             </div>
         </div>
@@ -189,40 +202,45 @@
 
     <div id="pokemart" class="modal-window" style="display: none;" role="dialog" aria-label="Poke Mart">
         <div class="modal-header">
-            <h3>🛒 POKE MART</h3>
+            <h3><span class="hico" data-icon="mart"></span>POKE MART</h3>
             <span class="money-chip">$<span id="player-money">500</span></span>
         </div>
         <div id="mart-items" class="mart-items"></div>
         <div class="modal-actions"><button onclick="hidePokeMart()">CLOSE</button></div>
     </div>
 
-    <div id="settings-modal" class="modal-window" style="display: none;" role="dialog" aria-label="Settings">
-        <div class="modal-header"><h3>⚙️ SETTINGS</h3></div>
-        <div class="modal-body">
-            <label class="field-label" for="api-key-input">GOOGLE GEMINI API KEY</label>
-            <input type="password" id="api-key-input" class="field-input" placeholder="AIza..." autocomplete="off">
-            <p class="field-note">Stored only in this browser. Leave empty to use the offline Professor.</p>
-        </div>
+    <div id="settings-modal" class="modal-window" style="display: none;" role="dialog" aria-label="Options">
+        <div class="modal-header"><h3><span class="hico" data-icon="gear"></span>OPTIONS</h3></div>
+        <div id="options-body" class="modal-body options-body"></div>
         <div class="modal-actions">
-            <button class="primary" onclick="saveSettings()">💾 SAVE</button>
+            <button onclick="showHelp()">COMMANDS</button>
             <button onclick="closeSettings()">CLOSE</button>
         </div>
     </div>
 
     <div id="pokemon-manager" class="modal-window" style="display: none;" role="dialog" aria-label="Team">
-        <div class="modal-header"><h3>⚡ YOUR TEAM</h3><span class="money-chip" id="team-count">0/6</span></div>
+        <div class="modal-header"><h3><span class="hico" data-icon="party"></span>YOUR TEAM</h3><span class="money-chip" id="team-count">0/6</span></div>
         <div id="team-summary" class="team-list"></div>
         <div class="modal-actions"><button onclick="hidePokemonManager()">CLOSE</button></div>
     </div>
 
     <div id="map-modal" class="modal-window map-window" style="display: none;" role="dialog" aria-label="Region map">
-        <div class="modal-header"><h3>🗺️ PRISM REGION</h3><span class="money-chip" id="map-progress"></span></div>
+        <div class="modal-header"><h3><span class="hico" data-icon="map"></span>PRISM REGION</h3><span class="money-chip" id="map-progress"></span><button class="close-btn map-x" onclick="closeMap()" aria-label="Close map">✕</button></div>
         <div class="map-body">
             <div class="map-stage">
                 <canvas id="map-canvas" width="320" height="200"></canvas>
                 <div id="map-nodes" class="map-nodes"></div>
             </div>
-            <div class="map-legend"><span>📍 You</span><span>⭐ Story</span><span>✓ Cleared</span><span>🔒 Unexplored</span></div>
+            <div class="map-legend" aria-hidden="true">
+                    <span><i class="lg-you"></i>You</span>
+                    <span><span class="ico" data-icon="flag"></span>Story</span>
+                    <span><span class="ico" data-icon="check"></span>Cleared</span>
+                    <span><span class="ico" data-icon="alert"></span>Request</span>
+                    <span><span class="ico" data-icon="mail"></span>Parcel</span>
+                    <span><i class="lg-route"></i>Next road</span>
+                    <span><i class="lg-outbreak"></i>Outbreak</span>
+                    <span><span class="ico" data-icon="lock"></span>Unexplored</span>
+                </div>
             <div id="map-info" class="map-info"></div>
         </div>
         <div class="modal-actions"><button onclick="closeMap()">CLOSE</button></div>
@@ -245,8 +263,12 @@
     <script src="scene/title.js"></script>
     <script src="game/pokedata.js"></script>
     <script src="game/data.js"></script>
+    <script src="game/world.js"></script>
+    <script src="game/icons.js"></script>
     <script src="game/pokemon.js"></script>
     <script src="game/battle.js"></script>
     <script src="game.js"></script>
+    <script src="game/activities.js"></script>
+    <script src="game/quests.js"></script>
 </body>
 </html>

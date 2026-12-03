@@ -7,6 +7,7 @@
 const GD = window.GameData;
 const M = window.Mon;
 const BE = window.BattleEngine;
+const W = window.World;
 const SAVE_KEY = 'pokemonSave';
 const SAVE_VERSION = 3;
 const MAX_TEAM = 6;
@@ -15,19 +16,10 @@ const AURA = '#b06aff';
 // Trainer sprites come from a host without CORS, so give the scene their measured bounds
 for (const [key, bounds] of Object.entries(GD.SPRITE_BOUNDS)) Scene.registerSprite(GD.SPRITE(key), bounds);
 
-// Wandering trainers (prize money = base payout x level of their last Pokemon, as in the games)
-const TRAINER_CLASSES = [
-    { cls: 'Youngster', sprite: 'youngster', pay: 16, names: ['Joey', 'Ben', 'Calvin', 'Timmy'] },
-    { cls: 'Lass', sprite: 'lass', pay: 16, names: ['Ali', 'Haley', 'Robin', 'Dana'] },
-    { cls: 'Bug Catcher', sprite: 'bugcatcher', pay: 16, names: ['Rick', 'Doug', 'Sammy', 'Wade'], bounds: { x0: 12, y0: 4, x1: 65, y1: 74 } },
-    { cls: 'Hiker', sprite: 'hiker', pay: 36, names: ['Marcos', 'Jeremy', 'Lenny', 'Clark'] },
-    { cls: 'Fisherman', sprite: 'fisherman', pay: 36, names: ['Ned', 'Elliot', 'Barny', 'Wilton'] },
-    { cls: 'Bird Keeper', sprite: 'birdkeeper', pay: 24, names: ['Perry', 'Robert', 'Donald', 'Carter'] },
-    { cls: 'Black Belt', sprite: 'blackbelt', pay: 24, names: ['Koichi', 'Mike', 'Hideki', 'Aaron'] },
-    { cls: 'Beauty', sprite: 'beauty', pay: 56, names: ['Bridget', 'Tamia', 'Lori', 'Olivia'], bounds: { x0: 20, y0: 4, x1: 62, y1: 77 } },
-    { cls: 'Gentleman', sprite: 'gentleman', pay: 72, names: ['Arthur', 'Thomas', 'Brooks', 'Lamar'], bounds: { x0: 21, y0: 6, x1: 57, y1: 79 } }
-];
-TRAINER_CLASSES.forEach(t => { if (t.bounds) Scene.registerSprite(GD.SPRITE(t.sprite), t.bounds); });
+// Wandering trainers (themed rosters per class and area) live in game/world.js.
+// Prize money = base payout x level of their last Pokemon, as in the games.
+const TRAINERS = W.TRAINERS;
+Object.values(TRAINERS).forEach(t => { if (t.bounds) Scene.registerSprite(GD.SPRITE(t.sprite), t.bounds); });
 // Blackout penalty base by story progress (like badge count in the games)
 const BLACKOUT_BASE = [8, 16, 24, 36, 48, 64, 80, 100, 120];
 
@@ -40,11 +32,76 @@ function freshState() {
         inventory: Object.fromEntries(Object.keys(GD.ITEMS).map(k => [k, 0])),
         location: 'meadow',
         unlocked: ['meadow'],
-        story: { chapter: 0, progress: {}, introSeen: {}, bossReady: false, complete: false, shards: 0, lens: false, starter: null, partnerUid: null, bonds: {} },
-        stats: { battles: 0, wins: 0, caught: 0, areas: ['meadow'], evolutions: 0, trainers: 0 },
+        story: { chapter: 0, progress: {}, introSeen: {}, bossReady: false, complete: false, shards: 0, lens: false, starter: null, partnerUid: null, bonds: {}, rod: false, fossils: [], objV: 2 },
+        stats: { battles: 0, wins: 0, caught: 0, areas: ['meadow'], evolutions: 0, trainers: 0, playSec: 0, started: Date.now(), acts: {}, rescued: 0, quests: 0 },
         dex: { seen: [], caught: [] },
+        // this save's own world: wild Pokemon per area, boss teams, side requests
+        seed: 0,
+        world: null,
+        requests: {},
+        areaStats: {},
+        outbreak: null,
+        // Quest Board (game/quests.js) and the last activity (game/activities.js)
+        board: null,
+        lastAct: null,
         currentWildPokemon: null
     };
+}
+
+// Make sure this save has its own world (older saves get one the first time they load)
+function ensureWorld() {
+    if (!gameState.world || !gameState.world.pools) {
+        gameState.seed = gameState.seed || W.newSeed();
+        gameState.world = W.generate(gameState.seed, GD.STORY);
+    }
+    gameState.requests = gameState.requests || {};
+    gameState.areaStats = gameState.areaStats || {};
+    return gameState.world;
+}
+const areaPool = id => (gameState.world && gameState.world.pools[id]) || GD.AREAS[id].pool;
+function areaStat(id) {
+    gameState.areaStats = gameState.areaStats || {};
+    return gameState.areaStats[id] || (gameState.areaStats[id] = { wins: 0, trainers: 0, finds: 0, caught: 0 });
+}
+
+// The boss team this save drew for a chapter, as [[species, level], ...]
+function bossVariant(n) {
+    const b = GD.STORY[n].boss;
+    const list = b.teams || b.options.map(o => [o]);
+    const i = (gameState.world && gameState.world.bosses && gameState.world.bosses[n]) || 0;
+    return list[Math.min(i, list.length - 1)];
+}
+function bossTeam(n) {
+    return bossVariant(n).map(([sid, lvl]) => [sid === 'RIVAL' ? GD.rivalSpecies(gameState.story.starter || 25, lvl) : sid, lvl]);
+}
+function guardianName(n) {
+    const ch = GD.STORY[n];
+    return ch && ch.boss.kind === 'guardian' ? M.species(bossTeam(n)[0][0]).name : '';
+}
+// Kai's most recent team level up to chapter n (for {rivalmon})
+function rivalLevel(n) {
+    for (let i = n; i >= 0; i--) {
+        const e = bossVariant(i).find(t => t[0] === 'RIVAL');
+        if (e) return e[1];
+    }
+    return 5;
+}
+const chapterIndex = () => Math.min(gameState.story.chapter, GD.STORY.length - 1);
+
+// Story text tokens: {name} {partner} {cry} {rivalmon} {guardian} {lead} {wild} {wild2}
+function fillText(text, n = chapterIndex()) {
+    const p = partner();
+    const lead = gameState.team[0];
+    const commons = areaPool(gameState.location || 'meadow').filter(([, r]) => r === 'c').map(([id]) => M.species(id).name);
+    return String(text)
+        .replace(/\{name\}/g, gameState.player.name)
+        .replace(/\{partner\}/g, p ? p.name : 'your partner')
+        .replace(/\{cry\}/g, p ? GD.cry(p.id, M.species(p.id).name) : '...')
+        .replace(/\{rivalmon\}/g, M.species(GD.rivalSpecies(gameState.story.starter || 25, rivalLevel(n))).name)
+        .replace(/\{guardian\}/g, guardianName(n) || 'Pokemon')
+        .replace(/\{lead\}/g, lead ? lead.name : 'Pokemon')
+        .replace(/\{wild\}/g, commons[0] || 'Pokemon')
+        .replace(/\{wild2\}/g, commons[1] || commons[0] || 'Pokemon');
 }
 
 // Game State (saved) + the current battle (runtime only)
@@ -52,6 +109,7 @@ const gameState = freshState();
 let battle = null;
 const pendingEvolutions = [];
 const pendingBonds = [];
+const pendingScenes = [];
 
 // DOM Elements
 const $ = id => document.getElementById(id);
@@ -112,7 +170,11 @@ const typeChips = types => types.map(t => `<span class="type-chip" style="backgr
 const hpColor = pct => (pct > 0.5 ? '#3cb55a' : pct > 0.2 ? '#f0c020' : '#e0352b');
 const STATUS_LABEL = { par: 'PAR', slp: 'SLP', psn: 'PSN', tox: 'PSN', brn: 'BRN', frz: 'FRZ' };
 
-function markSeen(id) { if (!gameState.dex.seen.includes(id)) gameState.dex.seen.push(id); }
+function markSeen(id) {
+    if (gameState.dex.seen.includes(id)) return;
+    gameState.dex.seen.push(id);
+    if (gameStarted) Quests.event('seen', { id });
+}
 function markCaught(id) { markSeen(id); if (!gameState.dex.caught.includes(id)) gameState.dex.caught.push(id); }
 
 function partner() {
@@ -145,6 +207,10 @@ function startGameTransition() {
 
 function continueGame() {
     titleStage = 'done';
+    const ch = currentChapter();
+    logStory('Tap GUIDE any time to see what to do next.');
+    logStory(ch ? `Welcome back, ${gameState.player.name}! Chapter ${gameState.story.chapter + 1}: ${fillText(ch.goal)}`
+        : `Welcome back, Champion ${gameState.player.name}! The whole region is open.`);
     enterGame();
 }
 
@@ -174,6 +240,8 @@ function enterGame() {
         landing.classList.add('done');
         Scene.showBanner();
         await teamReady;
+        Quests.ensure();
+        renderObjectives();
         runAction(playChapterIntro);
     }, 1500);
 }
@@ -289,6 +357,8 @@ function confirmNewGame() {
     gameState.team = [mon];
     gameState.story.starter = setup.starter;
     gameState.story.partnerUid = mon.uid;
+    gameState.seed = W.newSeed();
+    ensureWorld();
     markCaught(setup.starter);
     if (Scene.biome().id !== 'meadow') Scene.setBiome('meadow', false);
     updateUI();
@@ -343,8 +413,8 @@ function closeAllModals() {
     elements.modalBackdrop.hidden = true;
 }
 
-function openInfoModal(title, html, chip) {
-    elements.infoTitle.textContent = title;
+function openInfoModal(title, html, chip, icon) {
+    elements.infoTitle.innerHTML = (icon && window.Icons ? Icons.svg(icon) : '') + escapeHtml(title);
     elements.infoBody.innerHTML = html;
     elements.infoChip.hidden = !chip;
     elements.infoChip.textContent = chip || '';
@@ -359,9 +429,9 @@ function closeInfoModal() {
 
 // A modal that waits for one choice (move learning, switching, item targets)
 let promptOpen = false;
-function promptChoice(title, html, chip) {
+function promptChoice(title, html, chip, icon) {
     return new Promise(resolve => {
-        openInfoModal(title, html, chip);
+        openInfoModal(title, html, chip, icon);
         promptOpen = true;
         elements.infoActions.hidden = true;
         window.__choose = value => {
@@ -378,7 +448,7 @@ function choose(value) { if (window.__choose) window.__choose(value); }
 // Professor Chat: open, collapsed (header only) or off (hidden; re-enable from the menu)
 const CHAT_KEY = 'ui.chat';
 function chatState() {
-    return localStorage.getItem(CHAT_KEY) || (window.innerWidth <= 600 ? 'collapsed' : 'open');
+    return localStorage.getItem(CHAT_KEY) || 'open';
 }
 
 function applyChatState(state) {
@@ -389,9 +459,33 @@ function applyChatState(state) {
         btn.setAttribute('aria-expanded', String(state === 'open'));
         btn.setAttribute('aria-label', state === 'open' ? 'Collapse Professor Chat' : 'Expand Professor Chat');
     }
-    const menuBtn = $('chat-toggle-btn');
-    if (menuBtn) menuBtn.querySelector('.lbl').textContent = `AI Chat: ${state === 'off' ? 'Off' : 'On'}`;
+    if (state === 'off' && document.body.classList.contains('tab-chat')) setSideTab('log');
     if (window.Scene) Scene.resize();
+}
+
+// Phones: the log and the Professor share one panel, switched by tabs
+const isPhone = () => window.matchMedia('(max-width: 600px), (orientation: landscape) and (max-height: 520px)').matches;
+function setSideTab(tab) {
+    const chat = tab === 'chat' && chatState() !== 'off';
+    document.body.classList.toggle('tab-chat', chat);
+    const tl = $('tab-log'), tc = $('tab-chat');
+    if (tl) tl.setAttribute('aria-selected', String(!chat));
+    if (tc) {
+        tc.setAttribute('aria-selected', String(chat));
+        if (chat) tc.querySelector('.tab-dot').hidden = true;
+    }
+    if (chat) {
+        if (chatState() === 'collapsed') setChatState('open');
+        elements.aiChatDisplay.scrollTop = elements.aiChatDisplay.scrollHeight;
+    } else {
+        elements.storyText.scrollTop = 0;
+    }
+}
+
+// Light haptics on phones that support it (encounters, level ups, catches)
+function haptic(pattern) {
+    const tapped = !navigator.userActivation || navigator.userActivation.hasBeenActive;
+    try { if (settings.vibrate && navigator.vibrate && tapped && isPhone()) navigator.vibrate(pattern); } catch (e) { /* unsupported */ }
 }
 
 function setChatState(state) {
@@ -407,30 +501,74 @@ function toggleChat() {
 function toggleChatEnabled() {
     const next = chatState() === 'off' ? 'open' : 'off';
     setChatState(next);
-    toast(next === 'off' ? 'Professor Chat hidden. Turn it back on from the MENU.' : 'Professor Chat is back!');
+    toast(next === 'off' ? 'Professor Chat hidden. Turn it back on in MENU > OPTIONS.' : 'Professor Chat is back!');
 }
 applyChatState(chatState());
 
+// Options (saved in this browser): text speed, battle speed, vibration, chat, AI key
+const SETTINGS_KEY = 'ui.settings';
+const settings = Object.assign({ text: 'mid', battle: 'normal', vibrate: true }, (() => {
+    try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) { return {}; }
+})());
+const TEXT_SPEED = { slow: [1, 45], mid: [2, 26], fast: [4, 18], instant: [9999, 10] };
+
+function setSetting(key, value) {
+    settings[key] = value;
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    renderOptions();
+}
+
 function openSettings() {
+    renderOptions();
     showModal(elements.settingsModal);
-    const key = localStorage.getItem('gemini_api_key');
-    if (key) elements.apiKeyInput.value = key;
 }
 
 function closeSettings() {
     hideModal(elements.settingsModal);
 }
 
+function renderOptions() {
+    const body = $('options-body');
+    if (!body) return;
+    const seg = (key, opts, cur) => `<div class="seg" role="group">${opts.map(([v, label]) =>
+        `<button class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}" onclick="${key}(${JSON.stringify(v).replace(/"/g, '&quot;')})">${label}</button>`).join('')}</div>`;
+    const hasKey = !!localStorage.getItem('gemini_api_key');
+    body.innerHTML = `
+        <div class="opt-row"><div><b>TEXT SPEED</b><small>How fast story text appears</small></div>
+            ${seg("setSetting.bind(null,'text')", [['slow', 'SLOW'], ['mid', 'MID'], ['fast', 'FAST'], ['instant', 'NOW']], settings.text)}</div>
+        <div class="opt-row"><div><b>BATTLE SPEED</b><small>Pause between battle messages</small></div>
+            ${seg("setSetting.bind(null,'battle')", [['normal', 'NORMAL'], ['fast', 'FAST']], settings.battle)}</div>
+        <div class="opt-row"><div><b>PROFESSOR CHAT</b><small>Show the AI chat panel</small></div>
+            ${seg('setChatEnabled', [[true, 'ON'], [false, 'OFF']], chatState() !== 'off')}</div>
+        <div class="opt-row"><div><b>VIBRATION</b><small>Phones: buzz on encounters and catches</small></div>
+            ${seg("setSetting.bind(null,'vibrate')", [[true, 'ON'], [false, 'OFF']], settings.vibrate)}</div>
+        <div class="opt-key">
+            <label class="field-label" for="api-key-input">AI PROFESSOR (GOOGLE GEMINI API KEY)</label>
+            <div class="key-row"><input type="password" id="api-key-input" class="field-input" placeholder="AIza..." autocomplete="off" value="">
+                <button class="primary" onclick="saveSettings()">SAVE</button>${hasKey ? '<button onclick="clearApiKey()">CLEAR</button>' : ''}</div>
+            <p class="field-note">${hasKey ? 'Status: <b>online</b>. The Professor answers with Gemini.' : 'Status: offline Professor. Add a key for smarter answers.'} The key is stored only in this browser.</p>
+        </div>`;
+    elements.apiKeyInput = $('api-key-input');
+}
+
+function setChatEnabled(on) {
+    setChatState(on ? 'open' : 'off');
+    renderOptions();
+}
+
 function saveSettings() {
-    const key = elements.apiKeyInput.value.trim();
-    if (key) {
-        localStorage.setItem('gemini_api_key', key);
-        logStory("API Key Saved! AI is now online.");
-    } else {
-        localStorage.removeItem('gemini_api_key');
-        logStory("API Key Removed. Using offline AI.");
-    }
-    closeSettings();
+    const input = $('api-key-input');
+    const key = input ? input.value.trim() : '';
+    if (!key) { toast('Paste a key first, or press CLEAR to remove the saved one.'); return; }
+    localStorage.setItem('gemini_api_key', key);
+    toast('API key saved. The AI Professor is online!');
+    renderOptions();
+}
+
+function clearApiKey() {
+    localStorage.removeItem('gemini_api_key');
+    toast('API key removed. Using the offline Professor.');
+    renderOptions();
 }
 
 // =====================================================================
@@ -457,22 +595,10 @@ const Dialogue = (() => {
         }
     }
 
-    function rivalName() {
-        const ch = currentChapter() || GD.STORY[GD.STORY.length - 1];
-        const entry = ch.boss.team.find(t => t[0] === 'RIVAL') || GD.STORY[0].boss.team[0];
-        return M.species(GD.rivalSpecies(gameState.story.starter || 25, entry[1])).name;
-    }
-
-    function fill(text) {
-        const p = partner();
-        return text
-            .replace(/\{name\}/g, gameState.player.name)
-            .replace(/\{partner\}/g, p ? p.name : 'your partner')
-            .replace(/\{cry\}/g, p ? GD.cry(p.id, M.species(p.id).name) : '...')
-            .replace(/\{rivalmon\}/g, rivalName());
-    }
+    const fill = text => fillText(text);
 
     function speaker(key) {
+        if (key[0] === '@') return { name: key.slice(1).toUpperCase(), cls: 'npc' };
         if (key === 'PLAYER') return { name: gameState.player.name.toUpperCase(), cls: 'player' };
         if (key === 'PARTNER') { const p = partner(); return { name: p ? p.name.toUpperCase() : '', cls: 'partner' }; }
         const who = GD.PEOPLE[key] || { name: key };
@@ -492,36 +618,46 @@ const Dialogue = (() => {
         const id = ++lineId;
         return new Promise(resolve => {
             let i = 0;
+            const [step, every] = TEXT_SPEED[settings.text] || TEXT_SPEED.mid;
             typer = setInterval(() => {
-                i += 2;
+                i += step;
                 elements.dialogueText.textContent = full.slice(0, i);
                 if (i >= full.length) finishTyping();
-            }, 26);
+            }, every);
             resolveLine = resolve;
             if (autoPlay) setTimeout(() => { if (id === lineId) { finishTyping(); advance(); } }, 1500);
         });
     }
 
-    // A question with answer buttons; resolves to the chosen index
-    function ask(prompt, options) {
+    // A question with answer buttons; resolves to the chosen index (-1 if cancelled).
+    // opts.auto: which answer Auto Play picks (default 0; false = the caller decides).
+    function ask(prompt, options, opts = {}) {
         finishTyping();
-        ++lineId;
+        const id = ++lineId;
         full = fill(prompt);
         elements.dialogueName.hidden = true;
         elements.dialogue.className = 'dialogue-box system ready';
         elements.dialogueText.textContent = full;
         elements.dialogue.hidden = false;
         elements.dialogueChoices.innerHTML = options.map((o, i) => `<button onclick="Dialogue.pick(${i})">${escapeHtml(fill(o))}</button>`).join('');
+        elements.dialogueChoices.classList.toggle('many', options.length > 3);
         elements.dialogueChoices.hidden = false;
         return new Promise(resolve => {
             pickFn = i => {
                 elements.dialogueChoices.hidden = true;
                 pickFn = null;
-                logStory(`> ${fill(options[i])}`);
+                if (i >= 0) logStory(`> ${fill(options[i])}`);
                 resolve(i);
             };
-            if (autoPlay) setTimeout(() => pickFn && pickFn(0), 1200);
+            const auto = opts.auto == null ? 0 : opts.auto;
+            if (autoPlay && auto !== false) setTimeout(() => { if (id === lineId && pickFn) pickFn(Math.min(auto, options.length - 1)); }, 1200);
         });
+    }
+
+    // Change the question text while its answers stay up (timed choices)
+    function setText(text) {
+        full = fill(text);
+        elements.dialogueText.textContent = full;
     }
 
     async function show(lines, ctx = {}) {
@@ -541,7 +677,17 @@ const Dialogue = (() => {
     }
 
     elements.dialogue.addEventListener('click', advance);
-    return { show, ask, advance, isOpen: () => !elements.dialogue.hidden, pick: i => pickFn && pickFn(i) };
+    document.querySelector('.visual-section').addEventListener('click', e => {
+        if (!elements.dialogue.hidden && !elements.dialogue.contains(e.target)) advance();
+    });
+    const close = () => { finishTyping(); elements.dialogue.hidden = true; elements.dialogueChoices.hidden = true; };
+    return {
+        show, ask, advance, setText, close,
+        isOpen: () => !elements.dialogue.hidden,
+        isAsking: () => !!pickFn,
+        pick: i => pickFn && pickFn(i),
+        cancel: () => pickFn && pickFn(-1)
+    };
 })();
 
 // =====================================================================
@@ -558,11 +704,17 @@ window.onload = async function() {
     }
 
     // The scene sizes its canvas to the display box and renders every frame
+    if (window.Icons) Icons.mount();
     Scene.init({ getState: () => gameState, biome: gameState.location || 'meadow' });
     Scene.start();
     updateUI();
     resolveTeamReady();
 };
+
+// Play time for the Trainer Card (only while the game is on screen)
+setInterval(() => {
+    if (gameStarted && !document.hidden && gameState.team.length) gameState.stats.playSec = (gameState.stats.playSec || 0) + 5;
+}, 5000);
 
 function resizeGame() {
     Scene.resize();
@@ -653,6 +805,7 @@ function setControlsMode(mode) {
         elements.controlPad.style.display = 'none';
         elements.battleControls.style.display = 'grid';
         renderBattleMenu('main');
+        if (isPhone() && document.body.classList.contains('tab-chat')) setSideTab('log');
     } else {
         elements.battleControls.style.display = 'none';
         elements.controlPad.style.display = 'flex';
@@ -670,7 +823,7 @@ function renderObjectives() {
     if (!el) return;
     const ch = currentChapter();
     if (!ch) {
-        el.innerHTML = '<div class="obj-title">★ CHAMPION OF THE PRISM</div><ul><li>Free play: every area is open. Rare Pokemon appear more often!</li></ul>';
+        el.innerHTML = `<div class="obj-title">★ CHAMPION OF THE PRISM</div><ul><li>Free play: every area is open. Rare Pokemon appear more often!</li>${extraObjectives().join('')}</ul>`;
         return;
     }
     const st = gameState.story;
@@ -681,12 +834,34 @@ function renderObjectives() {
         items.push(`<li class="${cur >= o.count ? 'done' : ''}"><span>${cur >= o.count ? '✔' : '▸'} ${escapeHtml(o.label)}</span><b>${cur}/${o.count}</b></li>`);
     });
     if (st.bossReady) items.push(`<li class="boss"><span>⚠ ${escapeHtml(bossLabel(ch))} awaits. EXPLORE!</span></li>`);
+    items.push(...extraObjectives());
     el.innerHTML = `<div class="obj-title">CH ${st.chapter + 1} · ${escapeHtml(ch.title.toUpperCase())}</div><ul>${items.join('')}</ul>`;
+}
+
+// Side request + outbreak lines for the area you are in
+function extraObjectives() {
+    const out = [];
+    const q = areaRequest(gameState.location);
+    const rs = gameState.requests[gameState.location];
+    if (q && rs && rs.state === 'active') {
+        const g = q.goal;
+        const cur = g.type === 'level' ? (active() ? active().level : 0) : rs.n;
+        const need = g.type === 'level' ? g.level : g.count;
+        out.push(`<li class="side"><span>★ ${escapeHtml(q.label)}</span><b>${g.type === 'level' ? `Lv${cur}` : `${Math.min(cur, need)}/${need}`}</b></li>`);
+    }
+    const o = gameState.outbreak;
+    if (o && o.area === gameState.location) out.push(`<li class="outbreak"><span>‼ Mass outbreak: ${escapeHtml(M.species(o.id).name)}</span></li>`);
+    const parcel = Quests.deliveryHere();
+    if (parcel) out.push(`<li class="quest"><span>✉ Deliver ${escapeHtml(parcel.what)}: EXPLORE here</span></li>`);
+    const ready = Quests.readyCount();
+    if (ready) out.push(`<li class="quest"><span>★ Quest Board: ${ready} reward${ready > 1 ? 's' : ''} to claim (MENU)</span></li>`);
+    ['quest-badge', 'menu-badge'].forEach(id => { const el = $(id); if (el) { el.hidden = !ready; el.textContent = ready; } });
+    return out;
 }
 
 function bossLabel(ch) {
     const b = ch.boss;
-    return b.kind === 'guardian' ? b.title : GD.PEOPLE[b.who].name;
+    return b.kind === 'guardian' ? `${b.title} ${guardianName(GD.STORY.indexOf(ch)).toUpperCase()}` : GD.PEOPLE[b.who].name;
 }
 
 // Count progress for the current chapter (only in its own area)
@@ -704,7 +879,13 @@ function storyEvent(type, info = {}) {
     });
     if (ch.objectives.every((o, i) => objectiveCount(i) >= o.count)) {
         st.bossReady = true;
-        logStory(`All objectives done! ${bossLabel(ch)} is waiting. Keep exploring...`);
+        const who = GD.PEOPLE[ch.npc];
+        const speaks = (ch.ready || []).some(l => l[0] === ch.npc);
+        queueScene({
+            npc: speaks && who && who.sprite ? GD.SPRITE(who.sprite) : null,
+            lines: [...(ch.ready || []), ['SYS', `All objectives done! EXPLORE to face ${bossLabel(ch)}.`]],
+            ctx: ch
+        });
     }
     renderObjectives();
 }
@@ -767,11 +948,101 @@ function queueBond(key, again) {
     if (!pendingBonds.includes(key)) pendingBonds.push(key);
 }
 
+// Story scenes (objectives done, side requests) wait until you are back in the field
+function queueScene(scene) { pendingScenes.push(scene); }
+
 async function playBonds() {
-    while (pendingBonds.length) {
-        const key = pendingBonds.shift();
-        await Dialogue.show(GD.BOND[key]);
+    while (pendingScenes.length || pendingBonds.length) {
+        if (pendingScenes.length) {
+            const sc = pendingScenes.shift();
+            if (sc.npc) await Scene.npcEnter(sc.npc);
+            await Dialogue.show(sc.lines, sc.ctx || {});
+            if (sc.npc) await Scene.npcLeave();
+            if (sc.after) await sc.after();
+        } else {
+            await Dialogue.show(GD.BOND[pendingBonds.shift()]);
+        }
     }
+    renderObjectives();
+}
+
+// =====================================================================
+// Side requests: one person per area needs a hand (different every save)
+// =====================================================================
+function areaRequest(area) {
+    const w = gameState.world;
+    if (!w || !w.requests || w.requests[area] == null || !W.REQUESTS[area]) return null;
+    return W.REQUESTS[area][w.requests[area]] || null;
+}
+const titleName = name => name.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+const requestSprite = q => GD.SPRITE(TRAINERS[q.who] ? TRAINERS[q.who].sprite : q.who);
+
+async function offerRequest(area) {
+    const q = areaRequest(area);
+    if (!q) return;
+    const who = '@' + q.name;
+    await Scene.npcEnter(requestSprite(q));
+    await Dialogue.show(q.ask.map(t => [who, t]));
+    const c = await Dialogue.ask(`${titleName(q.name)} needs a hand: ${q.label}.`, ["Sure, leave it to me!", 'Sorry, not right now']);
+    if (c === 0) {
+        gameState.requests[area] = { state: 'active', n: 0 };
+        await Dialogue.show([[who, "Really? Thank you! I'll wait right here."]]);
+        toast(`New request: ${q.label}. Check it in the JOURNAL.`);
+    } else {
+        gameState.requests[area] = { state: 'declined', n: 0 };
+        await Dialogue.show([[who, "Oh... that's okay. I'll be around if you change your mind."]]);
+    }
+    await Scene.npcLeave();
+    checkLevelRequest();
+    renderObjectives();
+}
+
+// Progress for the active request in the area you are in
+function requestEvent(type, info = {}) {
+    const area = gameState.location;
+    const q = areaRequest(area);
+    const rs = gameState.requests[area];
+    if (!q || !rs || rs.state !== 'active' || q.goal.type !== type) return;
+    const g = q.goal;
+    if (type === 'catch' && g.types && !(info.mon && info.mon.types.some(t => g.types.includes(t)))) return;
+    rs.n = Math.min(g.count, rs.n + 1);
+    if (rs.n >= g.count) requestReady(area);
+    else logStory(`Request: ${q.label} (${rs.n}/${g.count})`);
+    renderObjectives();
+}
+
+function checkLevelRequest() {
+    const area = gameState.location;
+    const q = areaRequest(area);
+    const rs = gameState.requests[area];
+    if (q && rs && rs.state === 'active' && q.goal.type === 'level' && active() && active().level >= q.goal.level) requestReady(area);
+}
+
+function requestReady(area) {
+    const q = areaRequest(area);
+    const rs = gameState.requests[area];
+    rs.state = 'ready';
+    toast(`Request complete! ${titleName(q.name)} wants to thank you.`);
+    queueScene({ npc: requestSprite(q), lines: q.thanks.map(t => ['@' + q.name, t]), after: () => giveRequestReward(area) });
+}
+
+function giveRequestReward(area) {
+    const q = areaRequest(area);
+    const rs = gameState.requests[area];
+    if (!q || !rs || rs.state === 'done') return;
+    rs.state = 'done';
+    const r = q.reward;
+    if (r.money) {
+        gameState.player.money += r.money;
+        toast(`${titleName(q.name)} gave you $${r.money}!`);
+        Scene.fx('money');
+    } else if (r.item && GD.ITEMS[r.item]) {
+        gameState.inventory[r.item] = (gameState.inventory[r.item] || 0) + (r.qty || 1);
+        toast(`You received ${r.qty > 1 ? r.qty + ' ' : 'a '}${GD.ITEMS[r.item].name}${r.qty > 1 ? 's' : ''}!`);
+        Scene.fx('item');
+    }
+    gameState.player.exp += 30;
+    updateUI();
 }
 
 // =====================================================================
@@ -782,11 +1053,14 @@ function enhancedExploreArea() {
     runAction(async () => {
         const st = gameState.story;
         const ch = currentChapter();
-        const here = ch && gameState.location === ch.area;
+        const loc = gameState.location;
+        const here = ch && loc === ch.area;
         if (here && !st.introSeen[st.chapter]) { await playChapterIntro(); return; }
 
         logStory(`Exploring ${Scene.biome().name}...`);
         await Scene.walk(rint(9, 13) / 10);
+        const stat = areaStat(loc);
+        stat.explores = (stat.explores || 0) + 1;
         // walking together builds friendship
         gameState.team.forEach(m => { if (Math.random() < 0.5) M.addFriendship(m, 1); });
 
@@ -796,10 +1070,24 @@ function enhancedExploreArea() {
         }
         if (here && st.bossReady) { await startBossBattle(); return; }
 
+        // a Quest Board parcel for someone here
+        const parcel = Quests.deliveryHere();
+        if (parcel) { await Quests.deliver(parcel); await playBonds(); return; }
+
+        // someone in this area may need a hand (one request per area, different each save)
+        const rs = gameState.requests[loc];
+        const offer = areaRequest(loc) && stat.explores >= 2 && (!rs ? Math.random() < 0.45 : rs.state === 'declined' && Math.random() < 0.12);
+        if (offer) { await offerRequest(loc); await playBonds(); return; }
+
+        // Not every step is a battle: activities (fishing, digging, rescues, quizzes...),
+        // wild Pokemon, trainers, and little events on the road.
+        // Story objectives that need an activity make one more likely.
+        const actP = pendingActKinds(loc).length ? 0.42 : 0.27;
         const r = Math.random();
-        if (r < 0.48) await startWildBattle();
-        else if (r < 0.6 && gameState.stats.battles > 1) await startTrainerBattle();
-        else await randomEvent();
+        if (r < actP) await runActivity();
+        else if (r < actP + 0.36) await startWildBattle();
+        else if (r < actP + 0.49 && gameState.stats.battles > 1) await startTrainerBattle();
+        else { await randomEvent(); await playBonds(); }
     });
 }
 
@@ -807,27 +1095,52 @@ function exploreRandomEvent() {
     enhancedExploreArea();
 }
 
+// Little things that happen on the road: partner moments, finds, news
 async function randomEvent() {
-    const ch = Math.min(gameState.story.chapter, 7);
-    const flavor = GD.FLAVOR[gameState.location] || [];
+    const area = gameState.location;
+    const chN = Math.min(gameState.story.chapter, 7);
+    const flavor = GD.FLAVOR[area] || ['A calm moment passes.'];
+    const banter = W.BANTER[area] || [];
     const lead = active();
     const inv = gameState.inventory;
+    const ch = currentChapter();
+    const st = gameState.story;
+    const partnerHere = gameState.team.some(isPartner);
+    const lensHint = ch && st.lens && area === ch.area && !st.bossReady && ch.objectives.some((o, i) => o.type === 'search' && objectiveCount(i) < o.count);
+    const ballKey = chN >= 4 && Math.random() < 0.3 ? 'ultraballs' : chN >= 2 && Math.random() < 0.4 ? 'greatballs' : 'pokeballs';
     const events = [
-        { w: 26, run: () => { logStory(flavor[rint(0, flavor.length - 1)] || 'A calm moment passes.'); Scene.fx('think'); } },
-        { w: 14, run: () => { inv.potions++; toast('You found a Potion!'); Scene.fx('item'); } },
-        { w: 12, run: () => { const amt = rint(20, 60) * (ch + 1); gameState.player.money += amt; toast(`You found $${amt}!`); Scene.fx('money'); } },
-        { w: 10, run: () => { inv.pokeballs++; toast('You found a Poke Ball!'); Scene.fx('item'); } },
-        { w: 10, run: () => {
-            if (lead && lead.hp < lead.maxHp && lead.hp > 0) { const h = Math.min(10, lead.maxHp - lead.hp); lead.hp += h; toast(`${lead.name} ate an Oran Berry and restored ${h} HP!`); Scene.fx('heal'); }
-            else { toast('You found an Oran Berry, but everyone is healthy.'); Scene.fx('item'); }
+        { w: partnerHere ? 18 : 0, run: () => Dialogue.show([['PARTNER', pickOne(banter)]]) },
+        { w: 10, run: () => { toast(fillText(pickOne(flavor))); Scene.fx('think'); } },
+        { w: lensHint ? 14 : 0, run: () => Dialogue.show([['SYS', 'The Prism Lens hums softly in your pocket. There is something hidden nearby...'], ['PLAYER', "Let's SEARCH around here, {partner}."]]) },
+        { w: 11, run: () => { const k = chN >= 4 ? 'superpotions' : 'potions'; inv[k]++; areaStat(area).finds++; toast(`You found a ${GD.ITEMS[k].name}!`); Scene.fx('item'); } },
+        { w: 10, run: () => { const amt = rint(20, 60) * (chN + 1); gameState.player.money += amt; toast(`You found $${amt} on the path!`); Scene.fx('money'); } },
+        { w: 9, run: () => { inv[ballKey]++; areaStat(area).finds++; toast(`You found a ${GD.ITEMS[ballKey].name}!`); Scene.fx('item'); } },
+        { w: 9, run: () => {
+            if (lead && lead.hp < lead.maxHp && lead.hp > 0) { const h = Math.min(10, lead.maxHp - lead.hp); lead.hp += h; toast(`${lead.name} found an Oran Berry and restored ${h} HP!`); Scene.fx('heal'); }
+            else { M.addFriendship(lead, 3); toast(`${lead.name} found an Oran Berry and munched it happily.`); Scene.fx('item'); }
         } },
-        { w: ch >= 3 ? 4 : 0, run: () => { const stones = Object.keys(GD.ITEMS).filter(k => GD.ITEMS[k].stone); const k = pickOne(stones); inv[k]++; toast(`You found a ${GD.ITEMS[k].name}!`); Scene.fx('item'); } },
-        { w: 12, run: () => { toast('A flock of birds flies overhead.'); Scene.fx('birds'); } },
-        { w: 12, run: () => { toast('A refreshing breeze blows past.'); Scene.fx('breeze'); } }
+        { w: chN >= 3 ? 4 : 0, run: () => { const k = pickOne(Object.keys(GD.ITEMS).filter(k2 => GD.ITEMS[k2].stone)); inv[k]++; areaStat(area).finds++; toast(`Something glints in the dirt... a ${GD.ITEMS[k].name}!`); Scene.fx('item'); } },
+        { w: gameState.outbreak ? 0 : 7, run: () => startOutbreak() },
+        { w: 6, run: () => { toast(pickOne(['A flock of Pidgey flies overhead.', 'Bird Pokemon circle high above you.', 'Wings flutter past. Something is migrating.'])); Scene.fx('birds'); } },
+        { w: 6, run: () => { toast('A refreshing breeze blows past. Your team looks lively!'); gameState.team.forEach(m => M.addFriendship(m, 1)); Scene.fx('breeze'); } }
     ];
-    let roll = Math.random() * events.reduce((s, e) => s + e.w, 0);
-    for (const e of events) { roll -= e.w; if (roll <= 0) { e.run(); break; } }
+    let roll = Math.random() * events.reduce((sum, e) => sum + e.w, 0);
+    for (const e of events) { roll -= e.w; if (roll <= 0) { await e.run(); break; } }
     updateUI();
+}
+
+// A mass outbreak: one Pokemon shows up far more often in one area for a while
+async function startOutbreak() {
+    const areas = gameState.unlocked.filter(a => GD.AREAS[a]);
+    const area = pickOne(areas);
+    const pool = areaPool(area);
+    const picks = pool.filter(([, r]) => r === 'u');
+    const [id] = pickOne(picks.length ? picks : pool);
+    gameState.outbreak = { area, id, left: 6 };
+    const name = M.species(id).name;
+    await Dialogue.show([['SYS', `Your radio crackles: "Breaking news! A mass outbreak of ${name} has been spotted in ${areaName(area)}!"`],
+        ['PARTNER', area === gameState.location ? '{cry} ({partner} looks around excitedly. That is right here!)' : '{cry} ({partner} tugs at your sleeve. Want to go see?)']]);
+    renderObjectives();
 }
 
 function searchForSecrets() {
@@ -845,6 +1158,18 @@ function searchForSecrets() {
             Scene.fx('item');
             await Dialogue.show([['SYS', o.clues[objectiveCount(idx)] || 'You found another clue!'], ['PARTNER', '{cry} ({partner} sniffs at the clue curiously.)']]);
             storyEvent('search');
+            await playBonds();
+            return;
+        }
+        const loc = gameState.location;
+        const q = areaRequest(loc);
+        const rs = gameState.requests[loc];
+        if (q && rs && rs.state === 'active' && q.goal.type === 'search' && Math.random() < 0.5) {
+            Scene.fx('item');
+            areaStat(loc).finds++;
+            toast(`You found something that belongs to ${titleName(q.name)}!`);
+            requestEvent('search');
+            await playBonds();
             return;
         }
         const r = Math.random();
@@ -854,31 +1179,80 @@ function searchForSecrets() {
         } else if (r < 0.45) {
             const key = st.chapter >= 2 && Math.random() < 0.3 ? 'greatballs' : Math.random() < 0.5 ? 'pokeballs' : 'potions';
             gameState.inventory[key]++;
+            areaStat(loc).finds++;
             toast(`You found a hidden ${GD.ITEMS[key].name}!`);
             Scene.fx('item');
         } else {
-            logStory("You found nothing of interest.");
+            logStory(pickOne(['You found nothing of interest.', 'Just leaves and pebbles here.', 'Nothing... but your partner found a nice stick.']));
             Scene.fx('nothing');
         }
     });
 }
 
-function generateAIStory() {
-    if (battle) return;
-    Scene.fx('think');
-    elements.aiThinking.style.display = 'block';
+// GUIDE: what to do next, using this save's own Pokemon, requests and bosses
+function showGuide() {
+    const st = gameState.story;
     const ch = currentChapter();
-    const p = partner();
-    const lines = ch
-        ? [`The Prism Lens flickers. ${ch.objectives.map(o => o.label).join(', ')}... that is the way forward.`,
-            ...(GD.FLAVOR[gameState.location] || []),
-            p ? `${p.name} looks up at you, ready for whatever comes next.` : 'The wind carries a distant cry.']
-        : ['The Prism glows warmly. Somewhere, a rare Pokemon is waiting to be found.'];
-    setTimeout(() => {
-        elements.aiThinking.style.display = 'none';
-        logStory("AI: " + lines[Math.floor(Math.random() * lines.length)]);
-    }, 1200);
+    const loc = gameState.location;
+    const lead = active();
+    const steps = [];
+    const tips = [];
+    const li = (icon, html) => `<li><span class="ico">${window.Icons ? Icons.svg(icon) : ''}</span><span>${html}</span></li>`;
+    if (!healthy().length) steps.push(li('center', 'Your team needs rest. Open <b>MENU > POKE CENTER</b>.'));
+    else if (lead && lead.hp < lead.maxHp * 0.35) steps.push(li('potion', `${escapeHtml(lead.name)} is low on HP. Use a Potion from the <b>BAG</b> or visit the <b>POKE CENTER</b>.`));
+    if (ch) {
+        const n = st.chapter;
+        if (loc !== ch.area) steps.push(li('map', `The story continues in <b>${escapeHtml(areaName(ch.area))}</b>. Open the <b>MAP</b> and travel there.`));
+        else if (!st.introSeen[n]) steps.push(li('explore', `Press <b>EXPLORE</b> to see what is happening in ${escapeHtml(areaName(loc))}.`));
+        else if (st.bossReady) {
+            const team = bossTeam(n);
+            const top = Math.max(...team.map(t => t[1]));
+            const advice = lead && lead.level + 2 < top ? ` Your lead is Lv ${lead.level}, so train a little first.` : ' Your team looks ready!';
+            steps.push(li('fight', `<b>${escapeHtml(bossLabel(ch))}</b> is waiting. EXPLORE to battle (${team.length} Pokemon, up to Lv ${top}).${advice}`));
+        } else {
+            ch.objectives.forEach((o, i) => {
+                const cur = objectiveCount(i);
+                if (cur >= o.count) return;
+                let how = '';
+                if (o.type === 'win') how = 'Press EXPLORE to find wild Pokemon and trainers.';
+                if (o.type === 'search') how = 'Press SEARCH. Your Prism Lens picks up the trail.';
+                if (ACT[o.type]) how = ACT[o.type].how;
+                if (o.type === 'catch') {
+                    const fits = areaPool(loc).filter(([pid, r]) => r !== 'r' && (!o.types || M.species(pid).types.some(t => o.types.includes(t))))
+                        .map(([pid]) => (gameState.dex.seen.includes(pid) ? M.species(pid).name : '???'));
+                    how = `Weaken a wild Pokemon, then CATCH.${o.types ? ` Here, try: ${[...new Set(fits)].slice(0, 4).join(', ')}.` : ''}`;
+                }
+                const icon = ACT[o.type] ? ACT[o.type].icon : o.type === 'search' ? 'search' : o.type === 'catch' ? 'ball' : 'fight';
+                steps.push(li(icon, `<b>${escapeHtml(o.label)}</b> (${cur}/${o.count}). ${escapeHtml(how)}`));
+            });
+        }
+    } else {
+        steps.push(li('badge', 'You are the Champion of the Prism! Complete your Pokedex and help everyone in the region.'));
+    }
+    const q = areaRequest(loc);
+    const rs = gameState.requests[loc];
+    if (q && (!rs || rs.state === 'declined')) tips.push(li('journal', `Someone in ${escapeHtml(areaName(loc))} looks like they need help. Keep EXPLORING to meet them.`));
+    if (q && rs && rs.state === 'active') tips.push(li('journal', `Side request: <b>${escapeHtml(q.label)}</b>.`));
+    const o = gameState.outbreak;
+    if (o) tips.push(li('ball', `Mass outbreak of <b>${escapeHtml(M.species(o.id).name)}</b> in ${escapeHtml(areaName(o.area))}!`));
+    const ready = Quests.readyCount();
+    if (ready) tips.push(li('board', `<b>${ready} Quest Board reward${ready > 1 ? 's' : ''}</b> waiting. Open <b>MENU > QUEST BOARD</b> to claim.`));
+    Quests.list().filter(qq => !qq.ready && qq.kind === 'deliver').forEach(qq => tips.push(li('bag', `Parcel for <b>${escapeHtml(titleName(qq.to.name))}</b>: travel to ${escapeHtml(areaName(qq.area))} and EXPLORE.`)));
+    const acts = Object.keys(ACT_AREAS[loc] || {}).filter(k => k !== 'crossroads').map(k => ACT[k].name);
+    if (acts.length) tips.push(li('explore', `Things to do in ${escapeHtml(areaName(loc))} besides battling: ${escapeHtml(acts.join(', '))}. They turn up as you EXPLORE.`));
+    if (lead) {
+        const [lo, hi] = GD.AREAS[loc].levels;
+        if (lead.level > hi + 4) tips.push(li('party', `Wild Pokemon here are Lv ${lo}-${hi}. Your lead is much stronger: great time to catch new friends.`));
+    }
+    if (!gameState.inventory.pokeballs && !gameState.inventory.greatballs && !gameState.inventory.ultraballs) tips.push(li('mart', 'You are out of Poke Balls. Buy more at the <b>POKE MART</b>.'));
+    if (gameState.team.length < 3 && st.chapter >= 1) tips.push(li('party', 'A bigger team helps. Catch Pokemon with types your partner is weak against.'));
+    const hint = pickOne(['When fishing, wait for the "!!" and tap REEL IN right away.', 'In a rescue, read the hint and pick a Pokemon whose type fits the job.', 'Dig where your partner sniffs. It is right most of the time!', 'Fossils you dig up can be revived at the Pokemon Center.', 'Super effective moves are marked SUPER in battle.', 'Status moves like Sleep Powder make catching much easier.', 'Pokemon that sit out still earn Exp from the Exp. Share.', 'The Journal tracks every request and the story so far.', 'Trainer Card shows your Prism Shards and awards.', 'Each adventure has its own wild Pokemon, so explore every area!']);
+    openInfoModal('GUIDE', `<p class="guide-lead">Your Prism Lens glows. Here is what to do next:</p>
+        <ul class="guide-list">${steps.join('') || li('explore', 'EXPLORE and see what you find!')}</ul>
+        ${tips.length ? `<h4 class="pocket-title">ALSO</h4><ul class="guide-list">${tips.join('')}</ul>` : ''}
+        <p class="field-note">TIP: ${escapeHtml(hint)}</p>`, areaName(loc).toUpperCase(), 'guide');
 }
+const generateAIStory = showGuide;
 
 // =====================================================================
 // Map / travel
@@ -898,7 +1272,7 @@ function showMap() {
 
 function mapState() {
     const ch = currentChapter();
-    return { unlocked: gameState.unlocked.slice(), current: gameState.location, target: ch ? ch.area : null, selected: mapSelected };
+    return { unlocked: gameState.unlocked.slice(), current: gameState.location, target: ch ? ch.area : null, selected: mapSelected, outbreak: gameState.outbreak ? gameState.outbreak.area : null };
 }
 
 function closeMap() {
@@ -926,48 +1300,110 @@ function areaStatus(id) {
 
 function renderMapNodes() {
     const R = SK.RegionMap;
+    const ico = n => (window.Icons ? Icons.svg(n) : '');
     $('map-nodes').innerHTML = R.ORDER.map(id => {
         const a = R.AREAS[id];
         const s = areaStatus(id);
-        const cls = [s.here && 'here', !s.open && 'locked', s.cleared && 'cleared', s.target && 'target', id === mapSelected && 'selected'].filter(Boolean).join(' ');
-        const icon = s.here ? `<img src="${gameState.player.sprite}" alt="">` : !s.open ? '🔒' : s.target ? '⭐' : s.cleared ? '✓' : '•';
-        const label = s.open ? areaName(id) : '???';
-        return `<button class="map-node ${cls}" style="left:${(a.x / R.W * 100).toFixed(2)}%;top:${(a.y / R.H * 100).toFixed(2)}%" onclick="selectMapArea('${id}')" aria-label="${escapeHtml(s.open ? label : 'Unexplored area')}">
-            <span class="node-icon">${icon}</span><span class="node-label">${escapeHtml(label)}</span></button>`;
+        const sel = id === mapSelected;
+        const cls = [s.here && 'here', !s.open && 'locked', s.cleared && 'cleared', s.target && 'target', sel && 'selected'].filter(Boolean).join(' ');
+        const [c1, c2, c3] = R.tint(id);
+        const name = s.open ? areaName(id) : '???';
+        const rs = gameState.requests[id];
+        const req = s.open && areaRequest(id) && (!rs || rs.state === 'active' || rs.state === 'declined');
+        const parcel = s.open && Quests.list().some(q => !q.ready && q.kind === 'deliver' && q.area === id);
+        const notes = [s.here && 'you are here', s.target && 'story goal', s.cleared && 'cleared', req && 'someone needs help', parcel && 'parcel to deliver'].filter(Boolean);
+        return `<button class="map-node ${cls}" style="left:${(a.x / R.W * 100).toFixed(2)}%;top:${(a.y / R.H * 100).toFixed(2)}%;--c1:${c1};--c2:${c2};--c3:${c3}" onclick="selectMapArea('${id}')" aria-pressed="${sel}" aria-label="${escapeHtml((s.open ? name : 'Unexplored area') + (notes.length ? ': ' + notes.join(', ') : ''))}">`
+            + (s.here || s.target ? '<span class="node-ring" aria-hidden="true"></span>' : '')
+            + `<span class="node-plate">${ico(s.open ? 'a-' + id : 'lock')}</span>`
+            + (s.here ? `<span class="node-you" aria-hidden="true"><img src="${gameState.player.sprite}" alt=""></span>` : '')
+            + (s.target ? `<span class="node-flag" title="Story goal">${ico('flag')}</span>` : '')
+            + (s.cleared ? `<span class="node-done" title="Cleared">${ico('check')}</span>` : '')
+            + (req ? `<span class="node-badge req" title="${rs && rs.state === 'active' ? 'Request in progress' : 'Someone needs help'}">${ico('alert')}</span>` : '')
+            + (parcel ? `<span class="node-badge mail" title="Parcel to deliver">${ico('mail')}</span>` : '')
+            + `<span class="node-cursor" aria-hidden="true"></span><span class="node-label">${escapeHtml(name)}</span></button>`;
     }).join('');
 }
+
+const RARITY_LABEL = { c: 'COMMON', u: 'UNCOMMON', r: 'RARE' };
 
 function renderMapInfo() {
     const id = mapSelected;
     const area = GD.AREAS[id];
     const chapter = GD.STORY[area.chapter];
+    const info = W.AREA_INFO[id] || {};
     const s = areaStatus(id);
     const el = $('map-info');
+    const ico = n => (window.Icons ? Icons.svg(n) : '');
+    const [c1, c2, c3] = SK.RegionMap.tint(id);
     if (!s.open) {
-        el.innerHTML = `<div class="map-info-head"><b>??? UNEXPLORED</b><span class="progress-chip">CHAPTER ${area.chapter + 1}</span></div>
-            <p>Thick fog hides this place. Finish Chapter ${area.chapter} to find the way.</p>`;
+        el.innerHTML = `<div class="mi-hero locked"><span class="mi-plate">${ico('lock')}</span>
+                <div class="mi-title"><b>??? UNEXPLORED</b><span>CHAPTER ${area.chapter + 1}</span></div></div>
+            <p class="map-lore">Thick fog hides this place. Finish Chapter ${area.chapter} to find the way.</p>`;
         return;
     }
     const dex = gameState.dex;
-    const mons = area.pool.map(([pid, rar]) => {
+    const pool = areaPool(id);
+    const o = gameState.outbreak && gameState.outbreak.area === id ? gameState.outbreak : null;
+    const mons = pool.map(([pid, rar]) => {
         const sp = M.species(pid);
-        if (!dex.seen.includes(pid)) return `<span class="map-mon unknown" title="Not seen yet">?</span>`;
-        return `<span class="map-mon ${dex.caught.includes(pid) ? 'caught' : ''} ${rar === 'r' ? 'rare' : ''}" title="${escapeHtml(sp.name)}${rar === 'r' ? ' (rare)' : ''}"><img src="${M.spriteUrl(pid)}" alt="${escapeHtml(sp.name)}"></span>`;
+        if (!dex.seen.includes(pid)) return `<span class="map-mon unknown r-${rar}" title="Not seen yet (${RARITY_LABEL[rar].toLowerCase()})">?<i>${rar.toUpperCase()}</i></span>`;
+        return `<span class="map-mon r-${rar} ${dex.caught.includes(pid) ? 'caught' : ''} ${o && o.id === pid ? 'outbreak' : ''}" title="${escapeHtml(sp.name)} · ${RARITY_LABEL[rar].toLowerCase()}${dex.caught.includes(pid) ? ' · caught' : ''}"><img src="${M.spriteUrl(pid)}" alt="${escapeHtml(sp.name)}"><i>${rar.toUpperCase()}</i></span>`;
     }).join('');
-    const seen = area.pool.filter(([pid]) => dex.seen.includes(pid)).length;
-    const caught = area.pool.filter(([pid]) => dex.caught.includes(pid)).length;
-    const status = s.here ? '📍 You are here' : s.target ? '⭐ The story continues here' : s.cleared ? '✅ Chapter cleared' : '';
+    const seen = pool.filter(([pid]) => dex.seen.includes(pid)).length;
+    const caught = pool.filter(([pid]) => dex.caught.includes(pid)).length;
+    const seenTypes = [...new Set(pool.filter(([pid]) => dex.seen.includes(pid)).flatMap(([pid]) => M.species(pid).types))];
+    const status = s.here ? ['here', 'YOU ARE HERE'] : s.target ? ['story', 'STORY'] : s.cleared ? ['done', 'CLEARED'] : null;
+    // how your lead compares with the wild Pokemon here
+    const lead = active();
+    const [lo, hi] = area.levels;
+    const fit = !lead ? '' : lead.level < lo ? `<span class="fit hard">TOUGH for Lv ${lead.level}</span>` : lead.level > hi + 4 ? `<span class="fit easy">EASY for Lv ${lead.level}</span>` : `<span class="fit good">GOOD MATCH for Lv ${lead.level}</span>`;
     let goals = '';
     if (s.target) {
         const ch = currentChapter();
-        goals = `<ul class="map-goals">${ch.objectives.map((o, i) => `<li class="${objectiveCount(i) >= o.count ? 'done' : ''}">${objectiveCount(i) >= o.count ? '✔' : '▸'} ${escapeHtml(o.label)} <b>${Math.min(o.count, objectiveCount(i))}/${o.count}</b></li>`).join('')}${gameState.story.bossReady ? `<li class="boss">⚠ ${escapeHtml(bossLabel(ch))} awaits!</li>` : ''}</ul>`;
+        const intro = gameState.story.introSeen[gameState.story.chapter];
+        goals = `<ul class="map-goals">${intro ? ch.objectives.map((ob, i) => `<li class="${objectiveCount(i) >= ob.count ? 'done' : ''}">${objectiveCount(i) >= ob.count ? '✔' : '▸'} ${escapeHtml(ob.label)} <b>${Math.min(ob.count, objectiveCount(i))}/${ob.count}</b></li>`).join('') : `<li>▸ ${escapeHtml(fillText(ch.goal))}</li>`}${gameState.story.bossReady ? `<li class="boss">⚠ ${escapeHtml(bossLabel(ch))} awaits!</li>` : ''}</ul>`;
+    } else if (s.cleared) {
+        goals = `<ul class="map-goals"><li class="done">✔ Defeated ${escapeHtml(bossLabel(chapter))}</li></ul>`;
     }
+    const q = areaRequest(id);
+    const rs = gameState.requests[id];
+    let req = '';
+    if (q) {
+        if (!rs) req = 'Someone here needs help. EXPLORE to meet them.';
+        else if (rs.state === 'declined') req = `${titleName(q.name)} still needs help. EXPLORE to talk again.`;
+        else if (rs.state === 'active') req = `${q.label} <b>${q.goal.type === 'level' ? `Lv ${q.goal.level}+` : `${rs.n}/${q.goal.count}`}</b>`;
+        else req = `✔ Helped ${titleName(q.name)}`;
+    }
+    const as = (gameState.areaStats || {})[id];
+    const stats = as
+        ? [['WON', as.wins], ['TRAINERS', as.trainers], ['CAUGHT', as.caught], ['FINDS', as.finds]].map(([k, v]) => `<span><b>${v || 0}</b>${k}</span>`).join('')
+        : '<span class="wide">Not explored yet</span>';
+    const acts = Object.keys(ACT_AREAS[id] || {}).filter(k => k !== 'crossroads')
+        .map(k => `<span class="act-chip" title="${escapeHtml(ACT[k].how)}">${ico(ACT[k].icon)}${escapeHtml(ACT[k].name)}</span>`).join('');
+    const parcels = Quests.list().filter(q => !q.ready && q.kind === 'deliver' && q.area === id)
+        .map(q => `<div class="map-req mail"><span class="ico">${ico('mail')}</span><span>Deliver ${escapeHtml(q.what)} to ${escapeHtml(titleName(q.to.name))}. EXPLORE here.</span></div>`).join('');
     el.innerHTML = `
-        <div class="map-info-head"><b>${escapeHtml(areaName(id).toUpperCase())}</b><span class="progress-chip">CH ${area.chapter + 1} · ${escapeHtml(chapter.title)}</span></div>
-        <div class="map-info-meta">${escapeHtml(SK.BIOMES[id].weather)} · Wild Lv ${area.levels[0]}-${area.levels[1]}${status ? ` · ${status}` : ''}</div>
+        <div class="mi-hero" style="--c1:${c1};--c2:${c2};--c3:${c3}">
+            <span class="mi-plate">${ico('a-' + id)}</span>
+            <div class="mi-title"><b>${escapeHtml(areaName(id).toUpperCase())}</b><span>CH ${area.chapter + 1} · ${escapeHtml(chapter.title)}</span>${status ? `<span class="mi-status ${status[0]}">${status[1]}</span>` : ''}</div>
+        </div>
+        ${info.lore ? `<p class="map-lore">${escapeHtml(info.lore)}</p>` : ''}
+        <div class="mi-facts">
+            ${info.landmark ? `<span class="mi-fact landmark">★ ${escapeHtml(info.landmark)}</span>` : ''}
+            <span class="mi-fact">${escapeHtml(SK.BIOMES[id].weather)}</span>
+            <span class="mi-fact">WILD Lv ${lo}-${hi}</span>
+            ${fit}
+        </div>
         ${goals}
-        <div class="map-mons-head">POKEMON HERE · SEEN ${seen}/${area.pool.length} · CAUGHT ${caught}</div>
+        ${o ? `<div class="map-alert">‼ MASS OUTBREAK: ${escapeHtml(M.species(o.id).name)} appears often here!</div>` : ''}
+        ${req ? `<div class="map-req"><span class="ico">${ico('alert')}</span><span>${req}</span></div>` : ''}
+        ${parcels}
+        ${acts ? `<div class="mi-head">THINGS TO DO HERE</div><div class="map-acts">${acts}</div>` : ''}
+        <div class="mi-head">POKEMON HERE <span>SEEN ${seen}/${pool.length} · CAUGHT ${caught}</span></div>
         <div class="map-mons">${mons}</div>
+        ${seenTypes.length ? `<div class="map-types">${typeChips(seenTypes)}</div>` : ''}
+        <div class="mi-head">YOUR RECORD HERE</div>
+        <div class="mi-stats">${stats}</div>
         ${s.here ? '' : `<div class="map-actions"><button class="primary" onclick="travelTo('${id}')">TRAVEL HERE ▶</button></div>`}`;
 }
 
@@ -980,8 +1416,12 @@ function travelTo(id) {
         gameState.location = id;
         if (!gameState.stats.areas.includes(id)) gameState.stats.areas.push(id);
         logStory(`You arrived at ${areaName(id)}. (${Scene.biome().weather})`);
+        const info = W.AREA_INFO[id];
+        if (info) logStory(info.lore);
         renderObjectives();
         await playChapterIntro();
+        const parcel = Quests.deliveryHere();
+        if (parcel) await Quests.deliver(parcel);
         saveGame(true);
     });
 }
@@ -994,12 +1434,18 @@ function travelTo(id) {
 function rollEncounter(areaId, opts = {}) {
     const area = GD.AREAS[areaId];
     const boost = (opts.rareBoost || 1) * (gameState.story.complete ? 2 : 1);
-    const pool = area.pool
+    const pool = areaPool(areaId)
         .filter(([, r]) => !opts.noRare || r !== 'r')
         .map(([id, r]) => ({ id, r, w: GD.RARITY[r].weight * (r === 'r' ? boost : 1) }));
     let roll = Math.random() * pool.reduce((s, p) => s + p.w, 0);
     let pick = pool[0];
     for (const p of pool) { roll -= p.w; if (roll <= 0) { pick = p; break; } }
+    const o = gameState.outbreak;
+    if (opts.species) pick = { id: opts.species, r: (areaPool(areaId).find(([pid]) => pid === opts.species) || [0, 'u'])[1] };
+    else if (o && o.area === areaId && !opts.noRare && Math.random() < 0.5) {
+        pick = { id: o.id, r: 'u' };
+        if (--o.left <= 0) { gameState.outbreak = null; logStory(`The ${M.species(o.id).name} outbreak is dying down.`); }
+    }
     const [lo, hi] = area.levels;
     const ref = active() ? active().level : lo;
     const cap = clampN(ref + 1, lo, hi);
@@ -1011,6 +1457,7 @@ function rollEncounter(areaId, opts = {}) {
 function makeBattle(kind, foes, extra = {}) {
     battle = {
         kind,
+        trainerName: extra.trainerName || '',
         boss: !!extra.boss,
         trainer: extra.trainer || null,
         prize: extra.prize || 0,
@@ -1025,34 +1472,52 @@ function makeBattle(kind, foes, extra = {}) {
     return battle;
 }
 
+// opts: rareBoost, noRare, species (a set Pokemon), intro (log line), levelBonus
 async function startWildBattle(opts = {}) {
     const enc = rollEncounter(gameState.location, opts);
-    logStory("Something is moving in the grass...");
+    if (opts.levelBonus) enc.level = clampN(enc.level + opts.levelBonus, 2, 100);
+    logStory(opts.intro || 'Something is moving in the grass...');
     const mon = M.create(enc.id, enc.level);
     makeBattle('wild', [mon]);
     const appeared = await Scene.startEncounter(Scene.preload(mon.sprites.front).then(() => mon));
     if (!appeared) { battle = null; gameState.currentWildPokemon = null; return; }
     gameState.stats.battles++;
+    haptic(mon.shiny ? [60, 60, 60, 60, 120] : 40);
     toast(`A wild ${mon.name} appeared!${mon.shiny ? " It's shiny!" : enc.rarity === 'r' ? ' It looks rare!' : ''}`);
     logStory(`Go, ${active().name}!`);
     setControlsMode('battle');
 }
 
-// A wandering trainer challenges you (Pokemon from this area, fair levels)
+// A wandering trainer challenges you: class fits the area, team fits the class
+function pickTrainerClass(area) {
+    const weights = W.TRAINER_AREAS[area] || { youngster: 1 };
+    const keys = Object.keys(weights);
+    let roll = Math.random() * keys.reduce((sum, k) => sum + weights[k], 0);
+    for (const k of keys) { roll -= weights[k]; if (roll <= 0) return k; }
+    return keys[0];
+}
+
 async function startTrainerBattle() {
-    const tc = pickOne(TRAINER_CLASSES);
+    const loc = gameState.location;
+    const tc = TRAINERS[pickTrainerClass(loc)];
     const name = `${tc.cls} ${pickOne(tc.names)}`;
-    const count = gameState.story.chapter >= 3 ? rint(1, 3) : rint(1, 2);
+    const chN = gameState.story.chapter;
+    const count = chN >= 5 ? rint(2, 3) : chN >= 2 ? rint(1, 3) : rint(1, 2);
+    const hi = GD.AREAS[loc].levels[1];
+    const roster = tc.roster.filter(([, min]) => !min || min <= hi);
     const foes = Array.from({ length: count }, () => {
-        const e = rollEncounter(gameState.location, { noRare: true });
-        return M.create(e.id, e.level, { iv: rint(0, 12) });
+        const [sid, min] = pickOne(roster.length ? roster : tc.roster);
+        const level = Math.max(rollEncounter(loc, { noRare: true }).level, min || 0);
+        return M.create(W.evolvedFor(sid, level), level, { iv: rint(0, 12) });
     });
     const prize = tc.pay * foes[foes.length - 1].level;
+    const intro = pickOne(tc.intro);
     makeBattle('trainer', foes, { trainerName: name, prize, trainer: tc });
+    battle.loseLine = pickOne(tc.lose);
     const appeared = await Scene.startEncounter(Scene.preload(foes[0].sprites.front).then(() => foes[0]), {
         trainerUrl: GD.SPRITE(tc.sprite),
         party: foes.map(() => true),
-        onFoeShown: () => Dialogue.show([['SYS', `${name} wants to battle!`]])
+        onFoeShown: () => Dialogue.show([['@' + name, intro]])
     });
     if (!appeared) { battle = null; gameState.currentWildPokemon = null; return; }
     gameState.stats.battles++;
@@ -1066,12 +1531,9 @@ async function startBossBattle() {
     const boss = ch.boss;
     const isTrainer = boss.kind === 'trainer';
     const person = isTrainer ? GD.PEOPLE[boss.who] : null;
-    const foes = boss.team.map(([sid, lvl]) => {
-        const id = sid === 'RIVAL' ? GD.rivalSpecies(gameState.story.starter || 25, lvl) : sid;
-        return M.create(id, lvl, { iv: boss.iv != null ? boss.iv : 15 });
-    });
+    const foes = bossTeam(chapterIndex()).map(([id, lvl]) => M.create(id, lvl, { iv: boss.iv != null ? boss.iv : 15 }));
     if (!isTrainer) await Dialogue.show(boss.intro, ch);
-    makeBattle(boss.kind, foes, { boss: true, trainerName: isTrainer ? person.name : boss.title, prize: boss.money || 0, smart: boss.smart });
+    makeBattle(boss.kind, foes, { boss: true, trainerName: isTrainer ? person.name : bossLabel(ch), prize: boss.money || 0, smart: boss.smart });
     const appeared = await Scene.startEncounter(Scene.preload(foes[0].sprites.front).then(() => foes[0]), {
         trainerUrl: isTrainer ? GD.SPRITE(person.sprite) : null,
         aura: isTrainer ? null : AURA,
@@ -1080,7 +1542,7 @@ async function startBossBattle() {
     });
     if (!appeared) { battle = null; gameState.currentWildPokemon = null; return; }
     gameState.stats.battles++;
-    toast(isTrainer ? `${person.name} sent out ${foes[0].name}!` : `${boss.title} attacks!`);
+    toast(isTrainer ? `${person.name} sent out ${foes[0].name}!` : `The ${bossLabel(ch)} attacks!`);
     logStory(`Go, ${active().name}!`);
     setControlsMode('battle');
 }
@@ -1088,7 +1550,7 @@ async function startBossBattle() {
 // =====================================================================
 // Battle: presentation hooks used by the engine
 // =====================================================================
-const sayDelay = () => (autoPlay ? 450 : 650);
+const sayDelay = () => (autoPlay ? 450 : settings.battle === 'fast' ? 360 : 650);
 const battleUI = {
     say: async text => { toast(text); await wait(sayDelay()); },
     attack: (side, type, dmg, apply, opts) => Scene.attack(side === 'p' ? 'player' : 'wild', type || 'normal', dmg, apply, opts),
@@ -1121,8 +1583,10 @@ const battleUI = {
 // =====================================================================
 const foeMon = () => (battle ? battle.engine.mon('f') : null);
 
+// icon: a pixel icon name from game/icons.js (or plain text)
 function btnHtml(icon, label, onclick, cls = '', disabled = false, meta = '') {
-    return `<button class="${cls}" onclick="${onclick}" ${disabled ? 'disabled' : ''}><span class="ico">${icon}</span><span class="lbl">${label}</span>${meta}</button>`;
+    const ico = (window.Icons && Icons.svg(icon)) || icon;
+    return `<button class="${cls}" onclick="${onclick}" ${disabled ? 'disabled' : ''}><span class="ico">${ico}</span><span class="lbl">${label}</span>${meta}</button>`;
 }
 
 function renderBattleMenu(view) {
@@ -1148,21 +1612,21 @@ function renderBattleMenu(view) {
     } else if (view === 'bag') {
         html = Object.entries(GD.ITEMS).filter(([, it]) => it.pocket === 'meds' && !it.revive).map(([k, it]) => {
             const ok = inv[k] > 0 && (it.heal ? me.hp < me.maxHp : !!me.status || eng.vol('p').confused > 0);
-            return btnHtml(k === 'fullheals' ? '💊' : '🧪', `${it.name} x${inv[k] || 0}`, `battleItem('${k}')`, '', !ok);
+            return btnHtml(k === 'fullheals' ? 'fullheal' : 'potion', `${it.name} x${inv[k] || 0}`, `battleItem('${k}')`, '', !ok);
         }).join('') + back;
     } else if (view === 'balls') {
-        html = Object.entries(GD.ITEMS).filter(([, it]) => it.ball).map(([k, it]) => btnHtml('🥎', `${it.name} x${inv[k] || 0}`, `throwBall('${k}')`, 'catch', !inv[k])).join('') + back;
+        html = Object.entries(GD.ITEMS).filter(([, it]) => it.ball).map(([k, it]) => btnHtml('ball', `${it.name} x${inv[k] || 0}`, `throwBall('${k}')`, 'catch', !inv[k])).join('') + back;
     } else if (view === 'team') {
-        html = gameState.team.map((m, i) => (i === 0 ? '' : btnHtml('⚡', `${escapeHtml(m.name)} ${m.hp}/${m.maxHp}`, `switchTo(${i})`, '', m.hp <= 0 || eng.vol('p').trapped > 0))).join('') + back;
+        html = gameState.team.map((m, i) => (i === 0 ? '' : btnHtml('party', `${escapeHtml(m.name)} ${m.hp}/${m.maxHp}`, `switchTo(${i})`, '', m.hp <= 0 || eng.vol('p').trapped > 0))).join('') + back;
     } else {
         view = 'main';
         const balls = Object.entries(GD.ITEMS).some(([k, it]) => it.ball && inv[k] > 0);
         html = [
-            btnHtml('⚔️', 'FIGHT', "renderBattleMenu('fight')", 'battle-btn attack'),
-            btnHtml('🥎', 'CATCH', 'catchPokemon()', 'battle-btn catch', !eng.canCatch || !balls),
-            btnHtml('🎒', 'BAG', "renderBattleMenu('bag')", 'battle-btn bag'),
-            btnHtml('🔁', 'POKEMON', "renderBattleMenu('team')", 'battle-btn team', healthy().length < 2),
-            btnHtml('🏃', 'RUN', 'runAway()', 'battle-btn run', !eng.canRun)
+            btnHtml('fight', 'FIGHT', "renderBattleMenu('fight')", 'battle-btn attack'),
+            btnHtml('ball', 'CATCH', 'catchPokemon()', 'battle-btn catch', !eng.canCatch || !balls),
+            btnHtml('bag', 'BAG', "renderBattleMenu('bag')", 'battle-btn bag'),
+            btnHtml('party', 'POKEMON', "renderBattleMenu('team')", 'battle-btn team', healthy().length < 2),
+            btnHtml('run', 'RUN', 'runAway()', 'battle-btn run', !eng.canRun)
         ].join('');
     }
     el.dataset.view = view;
@@ -1241,17 +1705,18 @@ async function chooseSwitchPrompt(voluntary) {
 // =====================================================================
 // Experience, moves and evolution
 // =====================================================================
-async function gainExp(mon, amount, participated) {
+async function gainExp(mon, amount, participated, via = 'from the Exp. Share') {
     mon.exp += amount;
     const isActive = mon === gameState.team[0];
     if (participated) { toast(`${mon.name} gained ${amount} Exp. Points!`); await wait(sayDelay()); }
-    else logStory(`${mon.name} gained ${amount} Exp. Points from the Exp. Share.`);
+    else logStory(`${mon.name} gained ${amount} Exp. Points ${via}.`);
     const sp = M.species(mon.id);
     while (mon.level < 100 && mon.exp >= M.expAt(sp.growth, mon.level + 1)) {
         mon.level++;
         M.refresh(mon, false);
         M.addFriendship(mon, mon.friendship < 100 ? 5 : mon.friendship < 200 ? 3 : 2);
         toast(`${mon.name} grew to Lv. ${mon.level}!`);
+        haptic([30, 40, 30]);
         if (isActive && battle) Scene.fx('levelup');
         await wait(isActive ? 750 : 250);
         for (const key of M.newMovesAt(mon.id, mon.level)) await learnMove(mon, key);
@@ -1359,21 +1824,28 @@ async function finishBattle(outcome) {
     gameState.team.forEach(m => { if (m.status === 'tox') m.status = 'psn'; });
     let lostMoney = 0;
 
+    const as = areaStat(gameState.location);
     if (outcome === 'won') {
         gameState.stats.wins++;
+        as.wins++;
         p.exp += Math.max(5, Math.ceil(foe.level * (b.kind === 'wild' ? 2 : 4)));
         if (b.kind === 'trainer' && !b.boss) {
             gameState.stats.trainers++;
+            as.trainers++;
             if (b.prize) { p.money += b.prize; toast(`You got $${b.prize} for winning!`); await wait(sayDelay()); }
         }
         if (eng.payDay) { p.money += eng.payDay; toast(`You picked up $${eng.payDay}!`); await wait(sayDelay()); }
     } else if (outcome === 'caught') {
         gameState.stats.caught++;
+        as.caught++;
         foe.owned = true;
         if (foe.status === 'tox') foe.status = 'psn';
         markCaught(foe.id);
-        if (gameState.team.length < MAX_TEAM) gameState.team.push(foe);
-        else { gameState.box.push(foe); toast(`${foe.name} was sent to the PC box.`); }
+        haptic([50, 60, 120]);
+        if (gameState.team.length < MAX_TEAM) {
+            gameState.team.push(foe);
+            if (gameState.team.length === MAX_TEAM) queueBond('teamFull');
+        } else { gameState.box.push(foe); toast(`${foe.name} was sent to the PC Box.`); }
     } else if (outcome === 'lost') {
         const highest = Math.max(...gameState.team.map(m => m.level));
         lostMoney = Math.min(p.money, highest * BLACKOUT_BASE[Math.min(st.shards || 0, 8)]);
@@ -1388,8 +1860,13 @@ async function finishBattle(outcome) {
     });
 
     if (outcome === 'won' && !b.boss) storyEvent('win');
+    if (outcome === 'won' && b.kind === 'trainer' && !b.boss) requestEvent('trainers');
+    if (outcome === 'won') Quests.event('win', { area: gameState.location });
+    if (outcome === 'won' && b.kind === 'trainer' && b.trainer) Quests.event('trainer', { cls: b.trainer.cls });
     if (outcome === 'caught') {
         storyEvent('catch', { mon: foe });
+        requestEvent('catch', { mon: foe });
+        Quests.event('catch', { mon: foe });
         queueBond('firstCatch');
     }
     if (outcome === 'won') queueBond('firstWin');
@@ -1410,9 +1887,11 @@ async function finishBattle(outcome) {
         await completeChapter();
     }
     if (outcome === 'won' && b.kind === 'trainer' && !b.boss) {
-        await Dialogue.show([['SYS', pickOne(['"Wow, you and your Pokemon are tough!"', '"I lost? I need to train more!"', '"Great battle! Good luck out there."'])]]);
+        await Dialogue.show([['@' + b.trainerName, b.loseLine || 'Great battle! Good luck out there.']]);
+        queueBond('firstTrainer');
     }
     await runEvolutions();
+    checkLevelRequest();
     await playBonds();
     checkLevelUp();
     updateUI();
@@ -1424,13 +1903,19 @@ async function finishBattle(outcome) {
 // =====================================================================
 function visitPokemonCenter() {
     if (battle) { toast("You can't leave in the middle of a battle!"); return; }
-    logStory("Welcome to the Pokemon Center! We'll restore your Pokemon to full health.");
-    setTimeout(() => {
+    closeAllModals();
+    runAction(async () => {
+        const hurt = gameState.team.some(m => m.hp < m.maxHp || m.status || m.moves.some(sl => sl.pp < sl.maxPp));
+        await Dialogue.show([['NURSE', hurt ? "Welcome to the Pokemon Center! I'll take your Pokemon for a short rest." : 'Welcome! Your Pokemon look healthy, but a quick check-up never hurts.']]);
         healAll();
         updateUI();
         Scene.fx('heal');
-        toast("Your Pokemon are fighting fit! We hope to see you again!");
-    }, 900);
+        await wait(700);
+        await Dialogue.show([['NURSE', 'Thank you for waiting. Your Pokemon are fighting fit! We hope to see you again!']]);
+        await reviveFossils();
+        if (partner() && gameState.team.some(isPartner)) M.addFriendship(partner(), 1);
+        saveGame(true);
+    });
 }
 
 const martItems = () => Object.entries(GD.ITEMS).filter(([, it]) => it.chapter <= gameState.story.chapter || gameState.story.complete);
@@ -1444,9 +1929,8 @@ function showPokeMart() {
 function itemIcon(key) {
     const it = GD.ITEMS[key];
     if (it.ball) return `<span class="mini-ball ${key === 'greatballs' ? 'great' : key === 'ultraballs' ? 'ultra' : ''}"></span>`;
-    if (it.stone) return '💎';
-    if (it.revive) return '✨';
-    return it.cure ? '💊' : '🧪';
+    const ico = it.stone ? 'stone' : it.revive ? 'heart' : it.cure ? 'fullheal' : 'potion';
+    return window.Icons ? Icons.svg(ico) : '';
 }
 
 function renderMart() {
@@ -1492,8 +1976,9 @@ function renderBag() {
         }).join('');
         return rows ? `<h4 class="pocket-title">${title}</h4>${rows}` : '';
     }).join('');
-    const keyItems = [gameState.story.lens ? 'Prism Lens' : null, gameState.story.shards ? `Prism Shards ${gameState.story.shards}/7` : null, 'Exp. Share'].filter(Boolean).join(' · ');
-    openInfoModal('🎒 BAG', `<div class="mart-items" style="padding:0">${sections || '<p>Your bag is empty.</p>'}</div><p class="field-note">Key items: ${keyItems}</p>`, `$${gameState.player.money}`);
+    const fossils = (gameState.story.fossils || []).filter(f => !f.done).map(f => FOSSILS[f.k].name);
+    const keyItems = [gameState.story.lens ? 'Prism Lens' : null, gameState.story.shards ? `Prism Shards ${gameState.story.shards}/7` : null, gameState.story.rod ? 'Old Rod' : null, ...fossils, 'Exp. Share'].filter(Boolean).join(' · ');
+    openInfoModal('BAG', `<div class="mart-items" style="padding:0">${sections || '<p>Your bag is empty.</p>'}</div><p class="field-note">Key items: ${keyItems}${fossils.length ? '<br>Take fossils to the POKE CENTER to revive them!' : ''}</p>`, `$${gameState.player.money}`, 'bag');
 }
 
 // Use a medicine or stone outside battle: pick a target Pokemon
@@ -1539,9 +2024,11 @@ function showPokemonManager() {
     showModal($('pokemon-manager'));
 }
 
+// Friendship as five pixel hearts
 function hearts(f) {
     const n = f >= 250 ? 5 : f >= 200 ? 4 : f >= 150 ? 3 : f >= 100 ? 2 : f >= 50 ? 1 : 0;
-    return '❤'.repeat(n) + '♡'.repeat(5 - n);
+    const h = window.Icons ? Icons.svg('heart') : '❤';
+    return `<span class="hearts" title="Friendship ${n}/5">${Array.from({ length: 5 }, (_, i) => `<i class="${i < n ? 'on' : ''}">${h}</i>`).join('')}</span>`;
 }
 
 function renderTeamManager() {
@@ -1567,7 +2054,7 @@ function renderTeamManager() {
             </div>
             ${i === 0 ? '<span class="lead-badge">LEAD</span>' : `<button onclick="makeLead(${i})" ${battle || p.hp <= 0 ? 'disabled' : ''}>MAKE LEAD</button>`}
         </div>`;
-    }).join('') + (gameState.box.length ? `<p class="field-note">PC box: ${gameState.box.map(m => `${escapeHtml(m.name)} Lv${m.level}`).join(', ')}</p>` : '');
+    }).join('') + (gameState.box.length ? `<p class="field-note">${gameState.box.length} more Pokemon in the PC Box. Swap them in from MENU > PC BOX.</p>` : '');
 }
 
 function makeLead(index) {
@@ -1604,7 +2091,7 @@ function showTradingPost() {
         }).join('');
         body = `<p style="margin-top:0">LINK TRADE: a friend trades your Pokemon and sends it straight back, so trade evolutions happen. SURPRISE: swap for a random Pokemon of the same level.</p><div class="team-list" style="padding:0">${rows}</div>`;
     }
-    openInfoModal('🔄 TRADING POST', body);
+    openInfoModal('TRADING POST', body, null, 'trade');
 }
 
 function linkTrade(index) {
@@ -1624,7 +2111,7 @@ function tradePokemon(index, btn) {
     const old = gameState.team[index];
     if (!old || battle || isPartner(old)) return;
     if (btn) { btn.disabled = true; btn.textContent = '...'; }
-    const pool = gameState.unlocked.flatMap(id => GD.AREAS[id].pool.map(([pid]) => pid));
+    const pool = gameState.unlocked.flatMap(id => areaPool(id).map(([pid]) => pid));
     const mon = M.create(pickOne(pool), old.level, { owned: true });
     gameState.team[index] = mon;
     markCaught(mon.id);
@@ -1645,7 +2132,7 @@ function showPokedex() {
             ${seen ? `<img src="${M.spriteUrl(id)}" alt="${escapeHtml(sp.name)}" loading="lazy">` : '<span class="dex-unknown">?</span>'}
             <span>${seen ? escapeHtml(sp.name) : '-----'}</span>${caught ? '<i>●</i>' : ''}</button>`);
     }
-    openInfoModal('📕 POKEDEX', `<div class="dex-grid">${cells.join('')}</div>`, `SEEN ${dex.seen.length} · CAUGHT ${dex.caught.length}`);
+    openInfoModal('POKEDEX', `<div class="dex-grid">${cells.join('')}</div>`, `SEEN ${dex.seen.length} · CAUGHT ${dex.caught.length}`, 'dex');
 }
 
 function showDexEntry(id) {
@@ -1662,6 +2149,7 @@ function showDexEntry(id) {
                 <p>Height ${(sp.h / 10).toFixed(1)} m · Weight ${(sp.w / 10).toFixed(1)} kg</p>
                 <p>Catch rate ${sp.rate} · ${sp.growth.replace(/-/g, ' ')} growth${sp.gender < 0 ? ' · genderless' : ` · ${Math.round(100 - sp.gender * 12.5)}% male`}</p>
                 ${evo ? `<p>Evolves into: ${escapeHtml(evo)}</p>` : ''}
+                <p class="dex-where">${dexWhere(id)}</p>
             </div>
         </div>
         ${caught ? `<div class="stat-bars">${sp.base.map((v, i) => `<span>${labels[i]}</span><i style="--w:${Math.min(100, v / 1.6)}%"></i><b>${v}</b>`).join('')}</div>` : '<p class="field-note">Catch it to see its base stats.</p>'}
@@ -1669,41 +2157,184 @@ function showDexEntry(id) {
     caught ? 'CAUGHT' : 'SEEN');
 }
 
+// Where a species lives in this adventure (each save has its own spread)
+function dexWhere(id) {
+    const spots = GD.AREA_ORDER.filter(a => areaPool(a).some(([pid]) => pid === id)).map(a => {
+        const [, r] = areaPool(a).find(([pid]) => pid === id);
+        return gameState.unlocked.includes(a) ? `${escapeHtml(areaName(a))} (${RARITY_LABEL[r].toLowerCase()})` : '??? (unexplored)';
+    });
+    return spots.length ? `<b>Found in:</b> ${spots.join(', ')}` : '<b>Not found in the wild</b> in this adventure. Try evolving or trading.';
+}
+
 function showQuestLog() {
+    showJournal();
+}
+
+// JOURNAL: this chapter's goal, side requests, and the story so far
+function showJournal() {
     const st = gameState.story;
-    const rows = GD.STORY.map((ch, n) => {
-        if (st.complete || n < st.chapter) {
-            return `<li class="done"><span class="ico">✅</span><span>Ch ${n + 1}: ${escapeHtml(ch.title)}<span class="meta">${escapeHtml(areaName(ch.area))}</span></span><span class="progress-chip">DONE</span></li>`;
-        }
-        if (n > st.chapter) {
-            return `<li class="locked"><span class="ico">🔒</span><span>Ch ${n + 1}: ???<span class="meta">Keep going...</span></span><span class="progress-chip">---</span></li>`;
-        }
-        const objs = ch.objectives.map((o, i) => `${Math.min(o.count, objectiveCount(i))}/${o.count} ${escapeHtml(o.label)}`).join('<br>');
-        const bossLine = st.bossReady ? `<br>⚠ Face ${escapeHtml(bossLabel(ch))}!` : '';
-        return `<li><span class="ico">⭐</span><span>Ch ${n + 1}: ${escapeHtml(ch.title)}<span class="meta">${escapeHtml(areaName(ch.area))}<br>${objs}${bossLine}</span></span><span class="progress-chip">NOW</span></li>`;
+    const ch = currentChapter();
+    let now = '';
+    if (ch) {
+        const n = st.chapter;
+        const objs = st.introSeen[n] ? ch.objectives.map((o, i) => {
+            const cur = Math.min(o.count, objectiveCount(i));
+            return `<li class="${cur >= o.count ? 'done' : ''}">${cur >= o.count ? '✔' : '▸'} ${escapeHtml(o.label)} <b>${cur}/${o.count}</b></li>`;
+        }).join('') : `<li>▸ Go to ${escapeHtml(areaName(ch.area))} and EXPLORE.</li>`;
+        const boss = st.bossReady ? `<li class="boss">⚠ ${escapeHtml(bossLabel(ch))} awaits! EXPLORE to battle.</li>` : '';
+        now = `<div class="journal-now"><div class="journal-ch">CHAPTER ${n + 1} · ${escapeHtml(ch.title.toUpperCase())}<span>${escapeHtml(areaName(ch.area))}</span></div>
+            <p>${escapeHtml(fillText(ch.goal))}</p><ul class="map-goals">${objs}${boss}</ul></div>`;
+    } else {
+        now = '<div class="journal-now"><div class="journal-ch">EPILOGUE · CHAMPION OF THE PRISM</div><p>The Prism is whole again and the region is at peace. Every area is open: finish your Pokedex and help everyone who still needs a hand.</p></div>';
+    }
+    const reqs = GD.AREA_ORDER.filter(a => gameState.unlocked.includes(a)).map(a => {
+        const q = areaRequest(a);
+        if (!q) return '';
+        const rs = gameState.requests[a];
+        const ico = window.Icons ? Icons.svg(rs && rs.state === 'done' ? 'badge' : 'journal') : '';
+        if (!rs) return `<li class="locked"><span class="ico">${ico}</span><span>??? <span class="meta">Someone in ${escapeHtml(areaName(a))} needs help. EXPLORE there.</span></span><span class="progress-chip">NEW</span></li>`;
+        const prog = q.goal.type === 'level' ? `Lv ${q.goal.level}+` : `${rs.n}/${q.goal.count}`;
+        const chip = rs.state === 'done' ? 'DONE' : rs.state === 'declined' ? 'LATER' : prog;
+        const reward = q.reward.money ? `$${q.reward.money}` : `${q.reward.qty > 1 ? q.reward.qty + 'x ' : ''}${GD.ITEMS[q.reward.item].name}`;
+        return `<li class="${rs.state === 'done' ? 'done' : ''}"><span class="ico">${ico}</span><span>${escapeHtml(q.label)}<span class="meta">${escapeHtml(titleName(q.name))} · ${escapeHtml(areaName(a))}${rs.state === 'done' ? '' : ` · Reward: ${escapeHtml(reward)}`}</span></span><span class="progress-chip">${chip}</span></li>`;
     }).join('');
-    openInfoModal('📋 STORY', `<ul class="check-list">${rows}</ul>`, `${st.complete ? 7 : st.shards}/7 SHARDS`);
+    const done = GD.STORY.map((c, n) => (st.complete || n < st.chapter ? `<li><b>Ch ${n + 1} · ${escapeHtml(c.title)}</b><br>${escapeHtml(fillText(c.recap || '', n))}</li>` : '')).filter(Boolean).reverse().join('');
+    const locked = GD.STORY.length - (st.complete ? GD.STORY.length : st.chapter + 1);
+    const ico = n => (window.Icons ? Icons.svg(n) : '');
+    const board = Quests.list().map(q => `<li class="${q.ready ? 'done' : ''}"><span class="ico">${ico(Quests.icon(q))}</span><span>${escapeHtml(q.label)}<span class="meta">${escapeHtml(titleName(q.from.name))} · Reward: ${escapeHtml(Quests.rewardText(q.reward))}</span></span><span class="progress-chip">${q.ready ? 'CLAIM' : `${q.n}/${q.count}`}</span></li>`).join('');
+    openInfoModal('JOURNAL', `${now}
+        <h4 class="pocket-title">SIDE REQUESTS</h4><ul class="check-list">${reqs || '<li>No requests yet.</li>'}</ul>
+        ${board ? `<h4 class="pocket-title">QUEST BOARD</h4><ul class="check-list">${board}</ul><div class="modal-actions" style="padding:0 0 8px;border:0;justify-content:flex-start"><button onclick="Quests.open()">OPEN QUEST BOARD ▶</button></div>` : ''}
+        <h4 class="pocket-title">THE STORY SO FAR</h4>${done ? `<ul class="journal-recaps">${done}</ul>` : '<p class="field-note">Your adventure is just beginning.</p>'}
+        ${locked > 0 ? `<p class="field-note">${locked} more chapter${locked > 1 ? 's' : ''} ahead...</p>` : ''}`,
+    `${st.complete ? 7 : st.shards}/7 SHARDS`, 'journal');
+}
+
+function awardList() {
+    const s = gameState.stats;
+    const p = partner();
+    const helped = Object.values(gameState.requests || {}).filter(r => r.state === 'done').length;
+    return [
+        { icon: 'ball', name: 'Gotcha!', desc: 'Catch your first Pokemon', ok: s.caught >= 1 },
+        { icon: 'egg', name: 'Metamorphosis', desc: 'Evolve a Pokemon', ok: s.evolutions >= 1 },
+        { icon: 'fight', name: 'Trainer Tamer', desc: 'Defeat 10 trainers', ok: s.trainers >= 10 },
+        { icon: 'journal', name: 'Good Neighbor', desc: 'Complete 3 side requests', ok: helped >= 3 },
+        { icon: 'dex', name: 'Researcher', desc: 'Catch 30 different Pokemon', ok: gameState.dex.caught.length >= 30 },
+        { icon: 'map', name: 'World Traveler', desc: 'Visit all 8 areas', ok: s.areas.length >= 8 },
+        { icon: 'heart', name: 'Best Friends', desc: 'Max out friendship with your partner', ok: !!p && p.friendship >= 250 },
+        { icon: 'party', name: 'Rescue Ranger', desc: 'Rescue 5 Pokemon in trouble', ok: (s.rescued || 0) >= 5 },
+        { icon: 'rod', name: 'Angler', desc: 'Reel in 10 catches', ok: (s.fished || 0) >= 10 },
+        { icon: 'shovel', name: 'Fossil Hunter', desc: 'Dig up a fossil', ok: (gameState.story.fossils || []).length > 0 },
+        { icon: 'board', name: 'Quest Master', desc: 'Finish 10 Quest Board jobs', ok: (s.quests || 0) >= 10 },
+        { icon: 'guide', name: 'Champion of the Prism', desc: 'Finish the story', ok: gameState.story.complete }
+    ];
 }
 
 function showAchievements() {
-    const s = gameState.stats;
-    const p = partner();
-    const awards = [
-        { icon: '🥎', name: 'Gotcha!', desc: 'Catch your first Pokemon', ok: s.caught >= 1 },
-        { icon: '✨', name: 'Metamorphosis', desc: 'Evolve a Pokemon', ok: s.evolutions >= 1 },
-        { icon: '🧢', name: 'Trainer Tamer', desc: 'Defeat 10 trainers', ok: s.trainers >= 10 },
-        { icon: '📕', name: 'Researcher', desc: 'Catch 30 different Pokemon', ok: gameState.dex.caught.length >= 30 },
-        { icon: '🧭', name: 'World Traveler', desc: 'Visit all 8 areas', ok: s.areas.length >= 8 },
-        { icon: '❤', name: 'Best Friends', desc: 'Max out friendship with your partner', ok: !!p && p.friendship >= 250 },
-        { icon: '💎', name: 'Champion of the Prism', desc: 'Finish the story', ok: gameState.story.complete }
-    ];
+    const awards = awardList();
     const got = awards.filter(a => a.ok).length;
-    openInfoModal('🏆 AWARDS', `<ul class="check-list">${awards.map(a => `
+    const ico = n => (window.Icons ? Icons.svg(n) : '');
+    openInfoModal('AWARDS', `<ul class="check-list">${awards.map(a => `
         <li class="${a.ok ? 'done' : 'locked'}">
-            <span class="ico">${a.ok ? a.icon : '🔒'}</span>
+            <span class="ico">${ico(a.icon)}</span>
             <span>${a.name}<span class="meta">${a.desc}</span></span>
             <span class="progress-chip">${a.ok ? 'GOT' : '---'}</span>
-        </li>`).join('')}</ul>`, `${got}/${awards.length}`);
+        </li>`).join('')}</ul>
+        <div class="modal-actions" style="padding:12px 0 0;border:0"><button onclick="showTrainerCard()">◀ TRAINER CARD</button></div>`, `${got}/${awards.length}`, 'badge');
+}
+
+const fmtTime = sec => `${Math.floor((sec || 0) / 3600)}:${String(Math.floor(((sec || 0) % 3600) / 60)).padStart(2, '0')}`;
+
+// TRAINER CARD: who you are and how far you have come
+function showTrainerCard() {
+    const p = gameState.player;
+    const s = gameState.stats;
+    const st = gameState.story;
+    const shards = st.complete ? 7 : st.shards || 0;
+    const pt = partner();
+    const helped = Object.values(gameState.requests || {}).filter(r => r.state === 'done').length;
+    const awards = awardList();
+    const got = awards.filter(a => a.ok);
+    const ico = n => (window.Icons ? Icons.svg(n) : '');
+    const started = s.started ? new Date(s.started).toLocaleDateString() : '---';
+    const shardSlots = Array.from({ length: 7 }, (_, i) => `<span class="shard ${i < shards ? 'got' : ''}" title="Prism Shard ${i + 1}">${i < shards ? ico('guide') : ''}</span>`).join('');
+    openInfoModal('TRAINER CARD', `
+        <div class="tcard">
+            <div class="tcard-top">
+                <div class="tcard-photo"><img src="${p.sprite}" alt=""></div>
+                <dl class="tcard-facts">
+                    <dt>NAME</dt><dd>${escapeHtml(p.name).toUpperCase()}</dd>
+                    <dt>ID No.</dt><dd>${escapeHtml((gameState.world && gameState.world.id) || '-----')}</dd>
+                    <dt>MONEY</dt><dd>$${p.money}</dd>
+                    <dt>POKEDEX</dt><dd>${gameState.dex.caught.length} caught · ${gameState.dex.seen.length} seen</dd>
+                    <dt>TIME</dt><dd>${fmtTime(s.playSec)}</dd>
+                    <dt>STARTED</dt><dd>${escapeHtml(started)}</dd>
+                </dl>
+            </div>
+            <div class="tcard-label">PRISM SHARDS ${shards}/7</div>
+            <div class="tcard-shards">${shardSlots}</div>
+            ${pt ? `<div class="tcard-partner"><img src="${pt.sprites.front}" alt=""><div><b>PARTNER: ${escapeHtml(pt.name).toUpperCase()}</b><span>${escapeHtml(pt.species)} · Lv ${pt.level} · ${hearts(pt.friendship)}</span></div></div>` : ''}
+            <div class="tcard-stats">
+                <span><b>${s.wins}</b>WINS</span><span><b>${s.trainers}</b>TRAINERS</span><span><b>${s.caught}</b>CAUGHT</span>
+                <span><b>${s.evolutions}</b>EVOLVED</span><span><b>${s.areas.length}/8</b>AREAS</span><span><b>${helped}</b>HELPED</span>
+                <span><b>${s.rescued || 0}</b>RESCUED</span><span><b>${s.fished || 0}</b>FISHED</span><span><b>${s.quests || 0}</b>QUESTS</span>
+            </div>
+            <div class="tcard-label">AWARDS ${got.length}/${awards.length}</div>
+            <div class="tcard-awards">${awards.map(a => `<span class="${a.ok ? 'got' : ''}" title="${escapeHtml(a.name)}: ${escapeHtml(a.desc)}">${ico(a.icon)}</span>`).join('')}</div>
+        </div>
+        <div class="modal-actions" style="padding:12px 0 0;border:0"><button onclick="showAchievements()">AWARD DETAILS ▶</button></div>`,
+    `RANK ${p.level}`, 'card');
+}
+
+// PC BOX: swap Pokemon between your team and storage (the PC also heals them)
+function showPCBox() {
+    if (battle) { toast('The PC is out of reach during a battle!'); return; }
+    const row = (m, i, where) => {
+        const btn = where === 'team'
+            ? `<button onclick="pcDeposit(${i})" ${gameState.team.length <= 1 ? 'disabled' : ''}>DEPOSIT</button>`
+            : `<button onclick="pcWithdraw(${i})" ${gameState.team.length >= MAX_TEAM ? 'disabled' : ''}>WITHDRAW</button>`;
+        return `<div class="team-card">
+            <img src="${m.sprites.front}" alt="${escapeHtml(m.name)}">
+            <div><div class="name-row">${escapeHtml(m.name).toUpperCase()} <span>Lv${m.level}</span>${typeChips(m.types)}</div>
+            <div class="mon-facts">${escapeHtml(m.species)}${isPartner(m) ? ' · PARTNER' : ''} · HP ${m.hp}/${m.maxHp}</div></div>
+            ${btn}</div>`;
+    };
+    const team = gameState.team.map((m, i) => row(m, i, 'team')).join('');
+    const box = gameState.box.map((m, i) => row(m, i, 'box')).join('');
+    openInfoModal('PC BOX', `<p style="margin-top:0">Pokemon stored in the PC are healed and kept safe. Your team can hold up to ${MAX_TEAM}.</p>
+        <h4 class="pocket-title">TEAM ${gameState.team.length}/${MAX_TEAM}</h4><div class="team-list" style="padding:0">${team}</div>
+        <h4 class="pocket-title">BOX ${gameState.box.length}</h4><div class="team-list" style="padding:0">${box || '<p class="field-note">The box is empty. Pokemon you catch with a full team go here.</p>'}</div>`,
+    `${gameState.team.length + gameState.box.length} POKEMON`, 'pc');
+}
+
+function pcHeal(m) {
+    m.hp = m.maxHp;
+    m.status = null;
+    m.sleepTurns = 0;
+    m.moves.forEach(sl => { sl.pp = sl.maxPp; });
+}
+
+function pcDeposit(i) {
+    if (battle || gameState.team.length <= 1 || !gameState.team[i]) return;
+    const [m] = gameState.team.splice(i, 1);
+    pcHeal(m);
+    gameState.box.push(m);
+    if (!ensureHealthyLead()) { /* everyone left is fainted: they still wait for the Center */ }
+    logStory(`${m.name} was stored in the PC Box.`);
+    updateUI();
+    saveGame(true);
+    showPCBox();
+}
+
+function pcWithdraw(i) {
+    if (battle || gameState.team.length >= MAX_TEAM || !gameState.box[i]) return;
+    const [m] = gameState.box.splice(i, 1);
+    pcHeal(m);
+    gameState.team.push(m);
+    logStory(`${m.name} joined your team from the PC Box.`);
+    updateUI();
+    saveGame(true);
+    showPCBox();
 }
 
 // =====================================================================
@@ -1760,6 +2391,10 @@ function loadGame(initial) {
         st.starter = line ? line.id : 25;
     }
     st.bonds = st.bonds || {};
+    migrateObjectives(st, (parsed.story && parsed.story.objV) || 1);
+    ensureWorld();
+    gameState.stats.playSec = gameState.stats.playSec || 0;
+    gameState.stats.started = gameState.stats.started || Date.now();
     gameState.team.concat(gameState.box).forEach(m => markCaught(m.id));
     if (!gameState.stats.areas.includes(gameState.location)) gameState.stats.areas.push(gameState.location);
     if (!gameState.team.length) return false;
@@ -1770,8 +2405,26 @@ function loadGame(initial) {
     return true;
 }
 
+// Saves from before activities were added kept chapter progress by objective position
+// ([win, catch] or [search, win]); move it to the same objective type in the new list.
+const OLD_OBJECTIVES = [['win', 'catch'], ['search', 'win'], ['win', 'catch'], ['search', 'win'], ['win', 'catch'], ['search', 'win'], ['win', 'catch'], ['search', 'win']];
+function migrateObjectives(st, savedV) {
+    st.objV = 2;
+    if (savedV >= 2) return;
+    const ch = GD.STORY[st.chapter];
+    const old = OLD_OBJECTIVES[st.chapter];
+    if (!ch || !old || st.complete) return;
+    if (st.bossReady) { st.progress = Object.fromEntries(ch.objectives.map((o, i) => [i, o.count])); return; }
+    const progress = {};
+    old.forEach((type, i) => {
+        const j = ch.objectives.findIndex(o => o.type === type);
+        if (j >= 0 && st.progress[i]) progress[j] = Math.min(ch.objectives[j].count, st.progress[i]);
+    });
+    st.progress = progress;
+}
+
 function newAdventure() {
-    if (confirm("Are you sure? This will erase your current progress.")) {
+    if (confirm('Start a brand-new adventure? Your current save will be erased, and the new world will have different Pokemon, trainers and requests.')) {
         localStorage.removeItem(SAVE_KEY);
         location.reload();
     }
@@ -1787,6 +2440,7 @@ async function simulateAdventure() {
     const run = ++autoRun;
     elements.autoIndicator.hidden = !autoPlay;
     if (elements.autoPlayBtn) elements.autoPlayBtn.querySelector('.lbl').textContent = autoPlay ? 'Stop Auto' : 'Auto Play';
+    document.body.classList.toggle('auto-on', autoPlay);
     logStory(autoPlay ? "Auto Play on. Sit back and watch!" : "Auto Play off.");
     if (Dialogue.isOpen()) Dialogue.advance();
     let steps = 0;
@@ -1827,7 +2481,15 @@ const COMMANDS = {
     explore: () => enhancedExploreArea(),
     search: () => searchForSecrets(),
     map: () => showMap(),
-    story: () => showQuestLog(),
+    story: () => showJournal(),
+    journal: () => showJournal(),
+    guide: () => showGuide(),
+    hint: () => showGuide(),
+    card: () => showTrainerCard(),
+    pc: () => showPCBox(),
+    box: () => showPCBox(),
+    options: () => openSettings(),
+    settings: () => openSettings(),
     dex: () => showPokedex(),
     pokedex: () => showPokedex(),
     fight: () => attack(),
@@ -1842,7 +2504,9 @@ const COMMANDS = {
     potion: () => (battle ? battleItem('potions') : usePotion('potions')),
     team: () => showPokemonManager(),
     trade: () => showTradingPost(),
-    quests: () => showQuestLog(),
+    quests: () => Quests.open(),
+    quest: () => Quests.open(),
+    board: () => Quests.open(),
     awards: () => showAchievements(),
     save: () => saveGame(),
     load: () => loadGame(),
@@ -1877,18 +2541,20 @@ function enhancedProcessPlayerInput() {
 
 function showHelp() {
     const rows = [
-        ['EXPLORE', 'Walk on: wild Pokemon, trainers, items, story'],
-        ['SEARCH', 'Look for clues and hidden items'],
-        ['MAP', 'Travel to unlocked areas'],
+        ['EXPLORE', 'Walk on: wild Pokemon, trainers, activities, story'],
+        ['SEARCH', 'Look for clues, lost items and hidden finds'],
+        ['MAP', 'Region map: travel, Pokemon per area, requests'],
+        ['GUIDE', 'What to do next'],
         ['FIGHT / CATCH / RUN', 'Battle actions'],
         ['BAG / POTION', 'Items, medicine and evolution stones'],
-        ['TEAM / TRADE / DEX', 'Your Pokemon, trades and the Pokedex'],
+        ['TEAM / PC / TRADE / DEX', 'Your Pokemon, storage, trades, Pokedex'],
         ['MART / HEAL', 'Shop, or visit the Pokemon Center'],
-        ['STORY / AWARDS', 'Track your progress'],
-        ['SAVE / LOAD / AUTO', 'System']
+        ['QUESTS', 'Quest Board: jobs from around the region, with rewards'],
+        ['JOURNAL / CARD / AWARDS', 'Story, requests and your Trainer Card'],
+        ['SAVE / LOAD / OPTIONS / AUTO', 'System']
     ];
-    openInfoModal('🎮 COMMANDS', `<p style="margin-top:0">Type a command and press COMMAND (or Enter). Anything else is sent to the Professor.</p>
-        <div class="help-grid">${rows.map(([c, d]) => `<code>${c}</code><span>${d}</span>`).join('')}</div>`);
+    openInfoModal('COMMANDS', `<p style="margin-top:0">Type a command and press COMMAND (or Enter). Anything else is sent to the Professor.</p>
+        <div class="help-grid">${rows.map(([c, d]) => `<code>${c}</code><span>${d}</span>`).join('')}</div>`, null, 'auto');
 }
 
 // AI Chat
@@ -1915,7 +2581,7 @@ async function handleAIChat() {
         // Fallback to Offline Rules
         response = generateAIResponse(input.toLowerCase());
         // Add hint
-        if (Math.random() < 0.3) response += " (Add an API Key in Settings for smarter answers!)";
+        if (Math.random() < 0.3) response += " (Add an API key in MENU > OPTIONS for smarter answers!)";
     }
     
     elements.aiChatThinking.style.display = 'none';
@@ -1935,6 +2601,7 @@ async function fetchGeminiResponse(apiKey, userPrompt) {
     - Location: ${areaName(gameState.location)}
     - Story: ${currentChapter() ? `Chapter ${gameState.story.chapter + 1} "${currentChapter().title}" - objectives: ${currentChapter().objectives.map(o => o.label).join(', ')}` : 'Story complete (Champion of the Prism).'}
     - Partner Pokemon: ${partner() ? partner().name + ' (' + partner().species + ')' : 'none'}
+    - Wild Pokemon in ${areaName(gameState.location)} this adventure: ${areaPool(gameState.location).map(([id, r]) => M.species(id).name + ' (' + r + ')').join(', ')}
     Story background: strange violet lights and Prism Shards are making Pokemon frenzied; Team Eclipse (leader Nyx) is collecting the shards. The player's rival is Kai.
     Give accurate Pokemon facts (types, evolutions, moves) consistent with the main series games.
     
@@ -1994,7 +2661,27 @@ async function fetchGeminiResponse(apiKey, userPrompt) {
     throw new Error("AI is temporarily unavailable. Please try again in a moment.");
 }
 
+// Plain-text version of the GUIDE's first step (for the offline Professor)
+function nextStepText() {
+    const st = gameState.story;
+    const ch = currentChapter();
+    if (!healthy().length) return 'Your team needs rest first. Visit the Poke Center from the MENU.';
+    if (!ch) return "You're the Champion! Try to complete your Pokedex and help everyone with their requests.";
+    if (gameState.location !== ch.area) return `Head to ${areaName(ch.area)} on the MAP. That's where the story continues.`;
+    if (!st.introSeen[st.chapter]) return `EXPLORE ${areaName(ch.area)} and see what's going on.`;
+    if (st.bossReady) return `${bossLabel(ch)} is waiting for you. EXPLORE when your team is ready!`;
+    const left = ch.objectives.filter((o, i) => objectiveCount(i) < o.count).map(o => o.label.toLowerCase());
+    return left.length ? `Your next goals: ${left.join(' and ')}.` : 'Keep exploring!';
+}
+
 function generateAIResponse(text) {
+    // Questions about this adventure come first
+    const mon = Object.values(window.PokeData.species).find(sp => sp.name.length > 2 && text.includes(sp.name.toLowerCase()));
+    if (mon && /(where|find|catch|get)/.test(text)) {
+        const id = Number(Object.keys(window.PokeData.species).find(k => window.PokeData.species[k] === mon));
+        return dexWhere(id).replace(/<[^>]+>/g, '').replace('Found in:', `${mon.name} can be found in:`).replace('Not found in the wild', `${mon.name} isn't found in the wild`);
+    }
+    if (/(what|where).*(next|now|go|do)|stuck|lost|help me|hint/.test(text)) return nextStepText();
     // Greetings
     if (text.includes("hello") || text.includes("hi") || text.includes("hey")) {
         return "Hello there! Welcome to the world of Pokemon!";
@@ -2049,4 +2736,6 @@ function addChatMessage(text) {
     div.textContent = text.startsWith('Player: ') ? text.slice(8) : text;
     elements.aiChatDisplay.appendChild(div);
     elements.aiChatDisplay.scrollTop = elements.aiChatDisplay.scrollHeight;
+    const dot = document.querySelector('#tab-chat .tab-dot');
+    if (dot && div.classList.contains('from-prof') && !document.body.classList.contains('tab-chat')) dot.hidden = false;
 }
