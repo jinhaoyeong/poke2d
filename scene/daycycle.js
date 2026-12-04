@@ -7,7 +7,7 @@
     'use strict';
     const { lerp, clamp, makeCanvas } = SK;
     const R = Math.round;
-    const NO_CYCLE = ['night', 'cave'];
+    const NO_CYCLE = ['night', 'cave', 'hollow'];
     const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
     const DC = SK.DayCycle = {
@@ -15,7 +15,7 @@
         // 'morning' 5-10, 'day' 10-17, 'evening' 17-20, 'night' 20-5
         phase(h = DC.h) { return h >= 5 && h < 10 ? 'morning' : h >= 10 && h < 17 ? 'day' : h >= 17 && h < 20 ? 'evening' : 'night'; },
         // phase for an area: the Moonlit Plains are always night, the cave has no time of day
-        phaseAt(area, h = DC.h) { return area === 'night' ? 'night' : area === 'cave' ? 'cave' : DC.phase(h); },
+        phaseAt(area, h = DC.h) { return area === 'night' || area === 'hollow' ? 'night' : area === 'cave' ? 'cave' : DC.phase(h); },
         advance(hours) { DC.h = (((DC.h + hours) % 24) + 24) % 24; },
         label(h = DC.h) {
             const hh = Math.floor(h), mm = Math.floor((h - hh) * 60 / 10) * 10;
@@ -38,7 +38,7 @@
     }
     const sunElev = h => (h < 5.4 || h > 19.6 ? -1 : Math.sin(Math.PI * (h - 5.4) / 14.2));
 
-    DC.nightK = S => (S && NO_CYCLE.includes(S.biomeId) ? (S.biomeId === 'night' ? 1 : 0) : nightK(DC.h));
+    DC.nightK = S => (S && NO_CYCLE.includes(S.biomeId) ? (S.biomeId === 'night' || S.biomeId === 'hollow' ? 1 : 0) : nightK(DC.h));
     // how strongly lamps and windows glow (the cave's lights are always on)
     DC.lightK = S => (S && NO_CYCLE.includes(S.biomeId) ? 1 : clamp(nightK(DC.h) * 1.1 + warmK(DC.h) * 0.35, 0, 1));
     DC.active = S => !!S.L && !NO_CYCLE.includes(S.biomeId) && (nightK(DC.h) > 0.01 || warmK(DC.h) > 0.01);

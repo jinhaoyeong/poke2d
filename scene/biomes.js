@@ -16,6 +16,37 @@
         g.fillRect(Math.round(x + s * 0.1), Math.round(y - s * 0.52), 1, 1);
     };
 
+    // A bare, twisted tree (Shadow Hollow): a leaning trunk forking into crooked branches
+    SK.TREES.dead = function (g, x, y, s, r, p) {
+        const lean = (r() - 0.5) * s * 0.3, tw = Math.max(2, Math.round(s * 0.09)), h = s * 0.62;
+        g.fillStyle = p.trunk;
+        for (let i = 0; i <= h; i++) {
+            const k = i / h, w = Math.max(1, Math.round(tw * (1 - k * 0.6)));
+            g.fillRect(Math.round(x + lean * k * k - w / 2), Math.round(y - i), w, 1);
+        }
+        g.fillRect(Math.round(x - tw), Math.round(y - 1), tw * 2, 2); // roots
+        const branch = (bx, by, ang, len, depth) => {
+            let cx = bx, cy = by;
+            for (let i = 0; i < Math.max(2, Math.round(len)); i++) {
+                cx += Math.cos(ang); cy += Math.sin(ang);
+                ang += (r() - 0.5) * 0.35;
+                g.fillRect(Math.round(cx), Math.round(cy), depth > 1 ? 2 : 1, 1);
+            }
+            if (depth > 0) {
+                branch(cx, cy, ang - 0.45 - r() * 0.35, len * 0.6, depth - 1);
+                branch(cx, cy, ang + 0.4 + r() * 0.35, len * 0.55, depth - 1);
+            }
+        };
+        const tx = x + lean, ty = y - h;
+        branch(tx, ty, -Math.PI / 2 - 0.55, s * 0.24, 2);
+        branch(tx, ty, -Math.PI / 2 + 0.5, s * 0.22, 2);
+        branch(x + lean * 0.3, y - h * 0.55, r() < 0.5 ? -2.7 : -0.45, s * 0.16, 1);
+        if (p.light) {
+            g.fillStyle = p.light;
+            for (let i = 2; i < h * 0.85; i += 2) g.fillRect(Math.round(x + lean * (i / h) * (i / h) - tw / 2), Math.round(y - i), 1, 1);
+        }
+    };
+
     // Tall tree trunks (forest)
     function trunks(B, o) {
         const c = makeCanvas(B.LW, o.base + 2);
@@ -562,6 +593,80 @@
             }
         },
 
+        // ------------------------------------------------------------ SHADOW HOLLOW
+        hollow: {
+            name: 'Shadow Hollow', weather: '🌑 Endless Dusk', badge: ['#ffc8dc', '#8a2a5a', '#240a1e'],
+            horizon: 0.55,
+            light: { tint: '#6a2a5e', tintA: 0.22, vignette: 0.5 },
+            ambient: [['mote', 18]],
+            build(B) {
+                const v = B.VH, L = { data: { eyes: [] } };
+                L.sky = SK.skyCanvas(B, [[0, '#10061c'], [0.42, '#341032'], [0.78, '#7a2438'], [1, '#c84a3e']], 10);
+                const sun = { x: Math.round(B.VW * 0.3), y: Math.round(B.H * 0.9), r: Math.max(8, Math.round(v * 0.075)) };
+                const clouds = SK.makeClouds(B, { count: 5, streak: true, pal: { light: '#8a3a52', mid: '#5a2040', shade: '#341430' }, y: [B.H * 0.15, B.H * 0.7], size: [v * 0.3, v * 0.6], speed: [1, 2.5], p: 0.02, seed: 151 });
+                const tree = { trunk: '#120814', light: '#24142a' };
+                L.back = [
+                    { fn: (g, S) => {
+                        SK.drawSun(g, S, sun.x, sun.y, sun.r, { glow: '#ff4a3a', glowA: 0.5, glowR: 5, rim: '#a8202e', body: '#e8443a', core: '#ff8a5a' });
+                        SK.drawClouds(g, S, clouds);
+                    } },
+                    SK.ridge(B, { y: B.H - v * 0.08, amp: v * 0.09, sharp: true, seed: 153, color: '#2a0e2a', light: '#401838', p: 0.05 }),
+                    SK.ridge(B, { y: B.H - v * 0.03, amp: v * 0.03, seed: 155, color: '#1e0a20', light: '#2c1230', p: 0.12,
+                        trees: { kind: ['dead', 'dead', 'pine'], gap: [v * 0.03, v * 0.08], size: [v * 0.08, v * 0.13], sink: 2, pal: { ...tree, dark: '#1a0a1e', mid: '#221028' } } }),
+                    { fn: (g, S) => {
+                        // eyes glinting in the dark between the trees, blinking now and then
+                        const LW = S.B.LW;
+                        for (const e of L.data.eyes) {
+                            const k = Math.sin(S.t * 0.35 + e.ph);
+                            if (k < 0.35 || Math.sin(S.t * 2.7 + e.ph * 5) > 0.93) continue;
+                            const x = Math.round(wrap(e.x - S.camX * 0.12, LW));
+                            if (x > S.VW + 4) continue;
+                            const a = Math.min(1, (k - 0.35) * 3);
+                            g.fillStyle = SK.rgba(e.c, 0.25 * a);
+                            g.fillRect(x - 1, e.y - 1, e.gap + 3, 3);
+                            g.fillStyle = SK.rgba(e.c, a);
+                            g.fillRect(x, e.y, 1, 1);
+                            g.fillRect(x + e.gap, e.y, 1, 1);
+                        }
+                    } },
+                    SK.ridge(B, { y: B.H + 1, amp: v * 0.012, seed: 157, color: '#170818', p: 0.2,
+                        trees: { kind: ['dead', 'dead', 'bush'], gap: [v * 0.12, v * 0.34], size: [v * 0.12, v * 0.2], pal: { ...tree, dark: '#1c0c20', mid: '#28122c', berry: '#ff3a5a' } } })
+                ];
+                const re = rng(159);
+                for (let i = 0; i < 16; i++) {
+                    L.data.eyes.push({ x: re() * B.LW, y: Math.round(B.H - v * (0.015 + re() * 0.05)), gap: 2 + Math.floor(re() * 2), ph: re() * 20, c: re() < 0.7 ? '#ff3a4a' : '#ffd23a' });
+                }
+                L.ground = SK.groundTex(B, {
+                    seed: 161, stops: [[0, '#2a1a30'], [1, '#3a2640']], stripe: 0.06, speck: 0.1,
+                    path: { color: '#4a3a50', light: '#5a4862', dark: '#3a2c42', edge: '#2a1e32', lip: '#3a2440' },
+                    decals: I => {
+                        I.scatter(190, (x, y, t) => SK.decal.tuft(I.g, x, y, t, '#1e1024', '#4a2a50'), { offPath: true });
+                        I.scatter(36, (x, y, t) => SK.decal.flower(I.g, x, y, t, I.r() < 0.6 ? '#ff3a5a' : '#b47aff'), { offPath: true });
+                        I.scatter(30, (x, y, t) => SK.decal.pebble(I.g, x, y, t, '#241a2a', '#6a5a74'), { onPath: true });
+                    }
+                }).c;
+                L.props = [
+                    SK.props(B, { gy: Math.round(B.GH * 0.08), kinds: ['dead', 'dead', 'rock', 'bush'], size: [v * 0.11, v * 0.2], gap: [v * 0.4, v * 0.9], seed: 163, shadow: 'rgba(12,0,18,0.45)',
+                        pal: { dead: { trunk: '#1e1026', light: '#3a2242' }, rock: { dark: '#2a2032', mid: '#3e3048' }, bush: { dark: '#24122a', mid: '#341c3c', berry: '#ff3a5a' } } })
+                ];
+                const r = rng(165);
+                L.data.fog = Array.from({ length: 4 }, (_, i) => ({ y: B.H - v * 0.03 + i * v * 0.07, h: v * (0.04 + r() * 0.04), x: r() * 400, a: 0.09 + r() * 0.07 }));
+                L.blades = SK.makeBlades(B, { colors: ['#22122a', '#2e1a36', '#3a2242'], h: [v * 0.04, v * 0.08], gap: [6, 18], seed: 167 });
+                return L;
+            },
+            front(g, S, L) {
+                for (const f of L.data.fog) {
+                    const gr = g.createLinearGradient(0, f.y - f.h, 0, f.y + f.h);
+                    gr.addColorStop(0, 'rgba(150,100,170,0)');
+                    gr.addColorStop(0.5, `rgba(150,100,170,${(f.a * (0.8 + 0.2 * Math.sin(S.t * 0.3 + f.x))).toFixed(3)})`);
+                    gr.addColorStop(1, 'rgba(150,100,170,0)');
+                    g.fillStyle = gr;
+                    g.fillRect(0, f.y - f.h, S.VW, f.h * 2);
+                }
+                SK.drawBlades(g, S, L.blades);
+            }
+        },
+
         // ------------------------------------------------------------ MARSH
         marsh: {
             name: 'Misty Marsh', weather: '🌧️ Rain', badge: ['#dfe7ee', '#5a7088', '#1e2a36'],
@@ -654,5 +759,5 @@
         }
     };
 
-    SK.BIOME_ORDER = ['meadow', 'forest', 'coast', 'canyon', 'snow', 'marsh', 'night', 'cave'];
+    SK.BIOME_ORDER = ['meadow', 'forest', 'coast', 'canyon', 'snow', 'marsh', 'night', 'cave', 'hollow'];
 })(window.SK);

@@ -16,9 +16,10 @@
         marsh: { x: 304, y: 176, r: 58 },
         snow: { x: 262, y: 82, r: 62 },
         night: { x: 370, y: 110, r: 60 },
-        cave: { x: 410, y: 210, r: 56 }
+        cave: { x: 410, y: 210, r: 56 },
+        hollow: { x: 352, y: 256, r: 46 }
     };
-    const ORDER = ['meadow', 'forest', 'coast', 'canyon', 'marsh', 'snow', 'night', 'cave'];
+    const ORDER = ['meadow', 'forest', 'coast', 'canyon', 'marsh', 'snow', 'night', 'cave', 'hollow'];
 
     // Ground colours: [base, shade, light]; cliff: [face, rim]
     const BIOME = {
@@ -29,7 +30,8 @@
         marsh: { tones: ['#7b9c62', '#5f8050', '#95b67b'], beach: 'mud' },
         snow: { tones: ['#e9f1fa', '#c9d9eb', '#ffffff'], beach: 'snow', cliff: ['#93a8c4', '#ffffff'] },
         night: { tones: ['#3c6c5a', '#2b5249', '#4f8669'], beach: 'rock' },
-        cave: { tones: ['#8c809a', '#6c627a', '#aa9eb8'], beach: 'rock', cliff: ['#4a4258', '#c4bad0'] }
+        cave: { tones: ['#8c809a', '#6c627a', '#aa9eb8'], beach: 'rock', cliff: ['#4a4258', '#c4bad0'] },
+        hollow: { tones: ['#4e3e5e', '#3c2e4c', '#62507a'], beach: 'rock' }
     };
     const BEACH = { sand: ['#f2dca2', '#d9b97a'], mud: ['#b8b07a', '#8f8a5c'], snow: ['#dde9f5', '#b4c6da'], rock: ['#8a8096', '#655c72'] };
     const SEA = { foam: '#e4f7ff', shallow: '#7cccf0', mid: '#55b0e6', deep: '#3a90d8', deeper: '#3286cf', wave: '#9ad8f6' };
@@ -44,7 +46,8 @@
         marsh: { dx: 30, dy: -18, name: 'Storm Tower' },
         snow: { dx: 32, dy: 22, name: 'Frozen Lake' },
         night: { dx: 28, dy: -22, name: 'Moonstone Circle' },
-        cave: { dx: 26, dy: 24, name: 'Prism Core' }
+        cave: { dx: 26, dy: 24, name: 'Prism Core' },
+        hollow: { dx: -24, dy: -6, name: 'Rocket Hideout' }
     };
     for (const k in LANDMARKS) {
         LANDMARKS[k].x = AREAS[k].x + LANDMARKS[k].dx;
@@ -345,6 +348,12 @@
         function icePatch(x, y) {
             ellipse(x, y, 6, 2.5, (xx, yy, v) => px(xx, yy, 1, 1, v > 0.8 ? '#9cc6e2' : v < 0.25 ? '#ffffff' : '#c6e6f8'));
         }
+        function deadTree(x, y) {
+            shadow(x, y, 6);
+            px(x, y - 6, 1, 7, '#2a1a30'); px(x - 1, y, 3, 1, '#2a1a30');
+            px(x - 2, y - 7, 2, 1, '#2a1a30'); px(x - 3, y - 8, 1, 1, '#2a1a30'); px(x + 1, y - 5, 2, 1, '#2a1a30');
+            px(x + 3, y - 6, 1, 1, '#2a1a30'); px(x, y - 8, 1, 2, '#2a1a30'); px(x + 1, y - 9, 1, 1, '#2a1a30');
+        }
         function mushroom(x, y) {
             px(x, y - 1, 1, 2, '#e8e0d0'); px(x - 1, y - 3, 3, 2, '#d84a5a'); px(x, y - 3, 1, 1, '#ffd8e0');
         }
@@ -378,6 +387,9 @@
         scatter('night', 10, 3, mushroom);
         scatter('cave', 16, 3, (x, y) => (r() < 0.5 ? crystal(x, y, '#8ff0ff', '#3ab8d8') : crystal(x, y, '#ffb0f8', '#c25ab8')));
         scatter('cave', 10, 4, (x, y) => rock(x, y, ['#2a2036', '#aa9eb8', '#6c627a']));
+        scatter('hollow', 34, 3, (x, y) => (r() < 0.6 ? deadTree(x, y) : tree(x, y, ['#140a1c', '#24142e', '#33203f', '#4a3058', '#2a1a20'])));
+        scatter('hollow', 8, 4, (x, y) => rock(x, y, ['#1e1626', '#6a5a7a', '#3e3250']));
+        scatter('hollow', 8, 3, mushroom);
         deco.sort((a, b) => a.y - b.y || a.x - b.x).forEach(o => o.fn(o.x, o.y));
 
         // ---- small islands and waves out at sea
@@ -495,6 +507,19 @@
             crystal(x, y - 12, '#ffb0f8', '#c25ab8');
             crystal(x - 4, y - 8, '#8ff0ff', '#3ab8d8');
         })(L.cave.x, L.cave.y);
+
+        // Rocket Hideout: a dark bunker with a red stripe, a radio mast and a wire fence
+        ((x, y) => {
+            px(x - 15, y + 3, 31, 1, 'rgba(10,0,20,0.35)');
+            house(x - 10, y - 5, 20, 7, '#56525f', '#2a2632', '#4a4656', false);
+            px(x - 10, y - 3, 20, 1, '#c8202a');
+            px(x - 1, y - 1, 3, 3, '#140e1c');
+            px(x - 7, y - 1, 2, 1, '#ff5a4a'); px(x + 5, y - 1, 2, 1, '#ff5a4a');
+            px(x - 6, y - 5, 3, 1, '#f4f4f4');
+            px(x + 8, y - 17, 1, 13, INK); px(x + 6, y - 15, 5, 1, INK); px(x + 7, y - 12, 3, 1, INK);
+            for (let i = -15; i <= 15; i += 3) px(x + i, y + 4, 1, 3, '#6a6070');
+            px(x - 15, y + 4, 31, 1, '#8a8096');
+        })(L.hollow.x, L.hollow.y);
 
         // ---- compass rose in the north-east sea
         ((cx, cy) => {
@@ -671,6 +696,11 @@
         if (opened('cave')) {
             const a = 0.3 + Math.sin(t * 3) * 0.22;
             px(L.cave.x - 3, L.cave.y - 20, 6, 9, `rgba(255,190,250,${a.toFixed(2)})`);
+        }
+        if (opened('hollow')) {
+            if (Math.sin(t * 4) > 0) { px(L.hollow.x + 7, L.hollow.y - 19, 3, 3, 'rgba(255,60,60,0.35)'); px(L.hollow.x + 8, L.hollow.y - 18, 1, 1, '#ff4a4a'); }
+            const eye = Math.sin(t * 0.8) > 0.2 && Math.sin(t * 5.3) < 0.9;
+            if (eye) { px(AREAS.hollow.x + 14, AREAS.hollow.y + 6, 1, 1, '#ff3a4a'); px(AREAS.hollow.x + 16, AREAS.hollow.y + 6, 1, 1, '#ff3a4a'); }
         }
 
         // selected area: a soft glow

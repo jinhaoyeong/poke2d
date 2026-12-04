@@ -144,7 +144,14 @@ window.Mon = (function () {
         mon.friendship = Math.max(0, Math.min(255, (mon.friendship || 70) + amount));
     }
 
-    const levelEvolution = mon => (species(mon.id).evo || []).find(e => e.trigger === 'level-up' && e.level && mon.level >= e.level) || null;
+    // level-up evolutions; some need high friendship (and the right time of day) instead of a level
+    const levelEvolution = (mon, night) => (species(mon.id).evo || []).find(e => e.trigger === 'level-up' && (
+        (e.level && mon.level >= e.level) ||
+        (!e.level && e.happiness && (mon.friendship || 0) >= e.happiness && (!e.time || (e.time === 'night') === !!night)))) || null;
+    const evoHow = e => (e.trigger === 'level-up' && e.level ? `Lv ${e.level}`
+        : e.trigger === 'level-up' && e.happiness ? `high friendship${e.time ? ', at ' + e.time : ''}`
+        : e.trigger === 'use-item' ? (window.GameData && GameData.ITEMS[e.item] ? GameData.ITEMS[e.item].name : String(e.item).replace(/-/g, ' '))
+        : 'trade');
     const itemEvolution = (mon, item) => (species(mon.id).evo || []).find(e => e.trigger === 'use-item' && e.item === item) || null;
     const tradeEvolution = mon => (species(mon.id).evo || []).find(e => e.trigger === 'trade') || null;
 
@@ -173,6 +180,6 @@ window.Mon = (function () {
         SHINY_ODDS,
         STATS, STAT_LABEL, API_STAT, NATURES, STRUGGLE, species, move, expAt, spriteUrl, calcStats, refresh, sync,
         movesAt, newMovesAt, evolutionMoves, slot, create, expGain, gainEVs, addFriendship,
-        levelEvolution, itemEvolution, tradeEvolution, evolve, migrate, genderSymbol
+        levelEvolution, evoHow, itemEvolution, tradeEvolution, evolve, migrate, genderSymbol
     };
 })();

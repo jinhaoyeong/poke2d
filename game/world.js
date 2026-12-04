@@ -4,7 +4,7 @@
 window.World = (function () {
     'use strict';
     const PD = window.PokeData;
-    const ORDER = ['meadow', 'forest', 'coast', 'canyon', 'marsh', 'snow', 'night', 'cave'];
+    const ORDER = ['meadow', 'forest', 'coast', 'canyon', 'marsh', 'snow', 'night', 'cave', 'hollow'];
 
     // ------------------------------------------------------------------ seeded random
     function rng(seed) {
@@ -35,7 +35,9 @@ window.World = (function () {
         marsh: { c: [88, 109, 60, 23, 43, 48, 118], u: [100, 81, 114, 54, 61, 44, 70, 24], r: [125, 147, 108, 123, 25], n: { c: 4, u: 4, r: 2 } },
         snow: { c: [86, 90, 66, 74, 41, 20], u: [87, 124, 35, 67, 75, 117], r: [143, 131, 133, 113], n: { c: 4, u: 4, r: 2 } },
         night: { c: [41, 92, 52, 96, 20, 43], u: [63, 39, 35, 93, 49, 42, 53, 97], r: [133, 132, 122, 113, 137], n: { c: 4, u: 4, r: 2 } },
-        cave: { c: [41, 42, 74, 75, 66, 67, 46, 47], u: [95, 104, 105, 111, 50, 51, 28], r: [138, 140, 147, 148, 142, 132, 137, 115], n: { c: 4, u: 4, r: 3 } }
+        cave: { c: [41, 42, 74, 75, 66, 67, 46, 47], u: [95, 104, 105, 111, 50, 51, 28], r: [138, 140, 147, 148, 142, 132, 137, 115], n: { c: 4, u: 4, r: 3 } },
+        // Shadow Hollow: the Dark-types that live past the Kanto routes
+        hollow: { c: [262, 198, 510, 552, 435, 229], u: [215, 559, 302, 624, 42, 93], r: [359, 571, 247, 633, 442], n: { c: 4, u: 4, r: 2 } }
     };
 
     // ------------------------------------------------------------------ trainers
@@ -94,6 +96,19 @@ window.World = (function () {
             roster: [[58], [77], [52], [128, 22], [114, 15], [37], [83]],
             intro: ["Ah, a young trainer. Shall we have a civilized battle?", "My Pokemon have traveled with me for forty years. They've seen it all.", "Allow an old traveler to test your mettle."],
             lose: ["Splendid! Simply splendid.", "In my day, trainers weren't half this good.", "You remind me of myself, long ago."]
+        },
+        // Team Rocket grunts (Shadow Hollow, and up to no good all over the region)
+        rocket: {
+            cls: 'Rocket Grunt', sprite: 'rocketgrunt', pay: 40, rocket: true, names: ['Kade', 'Brix', 'Mort', 'Dash', 'Vince', 'Lars'],
+            roster: [[19], [41], [23], [109], [88], [261], [434], [228], [509, 18], [552, 30]],
+            intro: ["A kid? Out here? You picked the wrong valley to go for a walk!", "Halt! This area is off limits by order of Team Rocket!", "Your Pokemon look healthy. Healthy Pokemon sell for a LOT. Hand them over!", "The Boss said no witnesses. I say no problem!"],
+            lose: ["What?! I'm gonna be scrubbing hideout floors for a month...", "Tch. Fine. But Team Rocket never forgets a face.", "You haven't seen the last of us! ...Probably."]
+        },
+        rocketf: {
+            cls: 'Rocket Grunt', sprite: 'rocketgruntf', pay: 40, rocket: true, names: ['Tess', 'Viv', 'Roxy', 'Nell', 'Gwen', 'Mara'],
+            roster: [[23], [52], [109], [88], [41], [509], [261], [434], [198, 25], [215, 28]],
+            intro: ["Ugh, a do-gooder. Let me guess, you're here to 'save the Pokemon'?", "Stop right there! Team Rocket business. Kids keep out!", "Cute team. They'd look even cuter in a Team Rocket cage!", "I've got a promotion riding on this. Out of my way!"],
+            lose: ["Hmph! The Boss won't hear about this from ME.", "You got lucky. Next time I'm bringing friends.", "This is SO not in my job description."]
         }
     };
     // How often each class shows up in each area
@@ -105,7 +120,8 @@ window.World = (function () {
         marsh: { fisherman: 2, bugcatcher: 2, gentleman: 2, hiker: 1, lass: 1 },
         snow: { hiker: 3, blackbelt: 3, beauty: 2 },
         night: { gentleman: 2, beauty: 2, lass: 2, blackbelt: 1, youngster: 1 },
-        cave: { hiker: 4, blackbelt: 2, gentleman: 1 }
+        cave: { hiker: 4, blackbelt: 2, gentleman: 1 },
+        hollow: { rocket: 5, rocketf: 4, hiker: 1, blackbelt: 1 }
     };
 
     // A species at the stage it would be for a trainer's Pokemon of this level
@@ -213,6 +229,17 @@ window.World = (function () {
             { who: 'gentleman', name: 'GENTLEMAN OSWIN', goal: { type: 'search', count: 3 }, label: 'Gather 3 crystal samples',
                 ask: ["I study the cave's crystals. They've started to glow violet, like the lights.", "SEARCH for three samples and I'll give you something rare."],
                 thanks: ["Fascinating... Thank you. Here, a Thunder Stone from my collection."], reward: { item: 'thunder-stone', qty: 1 } }
+        ],
+        hollow: [
+            { who: 'pokemonranger', name: 'RANGER SKYE', goal: { type: 'catch', types: ['dark'], count: 2 }, label: 'Catch 2 Dark-types before Team Rocket does',
+                ask: ["Team Rocket is trapping every Dark-type in this valley.", "Catch two yourself. They'll be safer on your team than in a Rocket cage!"],
+                thanks: ["Two fewer Pokemon for Team Rocket to sell. Take these Ultra Balls and keep it up!"], reward: { item: 'ultraballs', qty: 4 } },
+            { who: 'hiker', name: 'HIKER MAGNUS', goal: { type: 'trainers', count: 4 }, label: 'Beat 4 trainers in the Hollow',
+                ask: ["Rocket grunts chased me off my favorite trail.", "Beat four trainers out here and show them this valley isn't theirs."],
+                thanks: ["Ha! They ran like Rattata. These Hyper Potions are yours."], reward: { item: 'hyperpotions', qty: 3 } },
+            { who: 'scientistf', name: 'RESEARCHER ILSE', goal: { type: 'search', count: 3 }, label: 'Find 3 broken Shadow Collars',
+                ask: ["Team Rocket puts collars on Dark-types to force them to obey.", "SEARCH for broken ones. If I can study them, maybe I can undo them."],
+                thanks: ["These will help so much. Here, two Revives from my field kit."], reward: { item: 'revives', qty: 2 } }
         ]
     };
 
@@ -225,7 +252,8 @@ window.World = (function () {
         marsh: { lore: 'Foggy wetlands where the reeds grow taller than a person.', landmark: 'Storm Tower' },
         snow: { lore: 'A freezing summit. Legends say something sleeps beneath its lake.', landmark: 'Frozen Lake' },
         night: { lore: 'Open plains where the moon looks close enough to touch.', landmark: 'Moonstone Circle' },
-        cave: { lore: "Glittering tunnels that lead down to the Prism's heart.", landmark: 'Prism Core' }
+        cave: { lore: "Glittering tunnels that lead down to the Prism's heart.", landmark: 'Prism Core' },
+        hollow: { lore: 'A valley past the Crystal Cavern where the sun never quite rises. Dark-type Pokemon rule the dusk here.', landmark: 'Rocket Hideout' }
     };
 
     // Little anime-style partner moments while exploring ({partner}, {cry})
@@ -237,7 +265,8 @@ window.World = (function () {
         marsh: ['{cry} ({partner} shakes off rainwater... all over you.)', '{cry} ({partner} hops from lily pad to lily pad.)', '{cry} ({partner} huddles under your jacket during a thunderclap.)'],
         snow: ['{cry} ({partner} tries to catch snowflakes on its tongue.)', '{cry} ({partner} makes a tiny snow Pokemon and looks very pleased.)', '{cry} ({partner} presses close to you to stay warm.)'],
         night: ['{cry} ({partner} points at a shooting star!)', '{cry} ({partner} yawns, then insists it is not sleepy.)', '{cry} ({partner} watches the fireflies with wide, shining eyes.)'],
-        cave: ['{cry} ({partner} taps a crystal and it rings like a bell.)', '{cry} ({partner} stays right beside you in the dark tunnels.)', '{cry} ({partner} admires its reflection in a glittering wall.)']
+        cave: ['{cry} ({partner} taps a crystal and it rings like a bell.)', '{cry} ({partner} stays right beside you in the dark tunnels.)', '{cry} ({partner} admires its reflection in a glittering wall.)'],
+        hollow: ['{cry} ({partner} stays close to you. Eyes glint in the dark trees, then vanish.)', '{cry} ({partner} growls softly at a shadow... which turns out to be a stump.)', '{cry} ({partner} sniffs a broken collar on the path and frowns.)']
     };
 
     // ------------------------------------------------------------------ generate
@@ -246,6 +275,7 @@ window.World = (function () {
         const has = types => ids.filter(id => typesOf(id).some(t => types.includes(t))).length;
         if (area === 'coast') return has(['water']) >= 3;
         if (area === 'night') return has(['ghost', 'psychic', 'poison', 'normal', 'fairy']) >= 3;
+        if (area === 'hollow') return has(['dark']) >= 5;
         return true;
     }
 

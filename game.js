@@ -54,6 +54,17 @@ function ensureWorld() {
         gameState.seed = gameState.seed || W.newSeed();
         gameState.world = W.generate(gameState.seed, GD.STORY);
     }
+    // worlds made before an area (or chapter) existed get it filled in from the same seed
+    const w = gameState.world;
+    if (W.ORDER.some(a => !w.pools[a]) || (w.bosses || []).length < GD.STORY.length) {
+        const fresh = W.generate(gameState.seed || W.newSeed(), GD.STORY);
+        for (const a of W.ORDER) {
+            if (!w.pools[a]) w.pools[a] = fresh.pools[a];
+            w.requests = w.requests || {};
+            if (w.requests[a] == null) w.requests[a] = fresh.requests[a];
+        }
+        w.bosses = (w.bosses || []).concat(fresh.bosses.slice((w.bosses || []).length));
+    }
     gameState.requests = gameState.requests || {};
     gameState.areaStats = gameState.areaStats || {};
     return gameState.world;
@@ -74,6 +85,8 @@ const NIGHT_VISITORS = {
     canyon: [[41, 'c'], [92, 'u']], marsh: [[92, 'u'], [43, 'u']], snow: [[41, 'u'], [35, 'r']]
 };
 const timePhase = area => (SK.DayCycle ? SK.DayCycle.phaseAt(area) : 'day');
+// dark enough for night-time evolutions (Umbreon): after dusk, or somewhere the sun never reaches
+const isNightNow = () => ['night', 'cave', 'hollow'].includes(timePhase(gameState.location)) || (!!SK.DayCycle && SK.DayCycle.nightK() > 0.5);
 function timeMul(id, phase) {
     if (phase === 'night') return NOCTURNAL[id] || DIURNAL[id] || 1;
     if (phase === 'evening') return 1 + ((NOCTURNAL[id] || DIURNAL[id] || 1) - 1) * 0.5;
@@ -1028,19 +1041,31 @@ async function completeChapter() {
     if (ch.reward.item) st.lens = true;
     if (ch.reward.shard) st.shards = ch.reward.shard;
 
+    if (ch.reward.shard === 7) st.champion = true;
+
     st.chapter++;
     st.progress = {};
     st.bossReady = false;
     const next = GD.STORY[st.chapter];
-    if (next) {
+    if (next && gameState.unlocked.includes(next.area)) {
+        // the story carries on in the same place (the Rocket Hideout)
+        chapterCard(next.title, `CHAPTER ${st.chapter + 1}`);
+        toast(`The story continues in ${areaName(next.area)}. EXPLORE to go on.`);
+    } else if (next) {
         unlockArea(next.area);
-        chapterCard(`${areaName(next.area)} unlocked`, 'NEW AREA');
-        toast(`New area unlocked: ${areaName(next.area)}! Open the MAP to travel.`);
+        if (ch.reward.shard === 7) {
+            chapterCard('The Prism is restored', 'A NEW SHADOW FALLS');
+            toast(`You restored the Prism! But something stirs in ${areaName(next.area)}. Open the MAP to travel.`);
+        } else {
+            chapterCard(`${areaName(next.area)} unlocked`, 'NEW AREA');
+            toast(`New area unlocked: ${areaName(next.area)}! Open the MAP to travel.`);
+        }
     } else {
         st.complete = true;
+        st.champion = true;
         GD.AREA_ORDER.forEach(unlockArea);
-        chapterCard('The Prism is restored', 'THE END... FOR NOW');
-        toast('You restored the Prism! Every area is open for free play.');
+        chapterCard('Team Rocket has fled', 'THE END... FOR NOW');
+        toast('You saved Shadow Hollow! Every area is open for free play.');
     }
     renderObjectives();
     saveGame(true);
@@ -1176,6 +1201,11 @@ function enhancedExploreArea() {
             toast("Your Pokemon are too tired to fight. Heal them with the BAG or at the Pokemon Center (MENU).");
             return;
         }
+        // this map's own story moves on every few steps
+        if (here && await Arcs.step()) {
+            if (!battle) { await playBonds(); checkLevelUp(); saveGame(true); }
+            return;
+        }
         if (here && st.bossReady) { await startBossBattle(); return; }
 
         // a Quest Board parcel for someone here
@@ -1192,11 +1222,13 @@ function enhancedExploreArea() {
         // three is a battle, and never more than two battles in a row.
         // Story objectives that need an activity make one more likely.
         const actP = pendingActKinds(loc).length ? 0.42 : 0.32;
+        // Team Rocket grunts to beat for the story: they patrol more often
+        const rocketHunt = here && !st.bossReady && ch.objectives.some((o, i) => o.type === 'rocket' && objectiveCount(i) < o.count);
         const canFight = battleStreak < 2;
         const r = Math.random();
         if (r < actP) { battleStreak = 0; await runActivity(); }
         else if (canFight && r < actP + 0.24) { battleStreak++; await startWildBattle(); }
-        else if (canFight && r < actP + 0.34 && gameState.stats.battles > 1) { battleStreak++; await startTrainerBattle(); }
+        else if (canFight && r < actP + (rocketHunt ? 0.42 : 0.34) && gameState.stats.battles > 1) { battleStreak++; await startTrainerBattle({ rocket: rocketHunt }); }
         else { battleStreak = 0; await randomEvent(); await playBonds(); }
     });
 }
@@ -1220,6 +1252,7 @@ async function randomEvent() {
     const ballKey = chN >= 4 && Math.random() < 0.3 ? 'ultraballs' : chN >= 2 && Math.random() < 0.4 ? 'greatballs' : 'pokeballs';
     const events = [
         { w: partnerHere ? 18 : 0, run: () => Dialogue.show([['PARTNER', pickOne(banter)]]) },
+        { w: Arcs.has(area) ? 18 : 0, run: () => Arcs.happening() },
         { w: 4, run: () => { toast(fillText(pickOne(flavor))); Scene.fx('think'); } },
         { w: 18, run: () => wildSighting() },
         { w: 9, run: () => rustlingGrass() },
@@ -1254,7 +1287,8 @@ const SIGHT_DOING = {
     snow: ['rolling around in the fresh snow', 'sliding down a little icy slope', 'catching snowflakes on its tongue'],
     marsh: ['splashing in a muddy puddle', 'hiding among the reeds', 'shaking rain off its back'],
     night: ['wandering in the moonlight', 'gazing up at the stars', 'nosing through the dewy grass'],
-    cave: ['sniffing around the glowing crystals', 'scraping at the cave wall', 'drinking from a dripping pool']
+    cave: ['sniffing around the glowing crystals', 'scraping at the cave wall', 'drinking from a dripping pool'],
+    hollow: ['prowling between the dead trees', 'watching you from the shadows', 'sniffing at a broken Rocket collar']
 };
 
 // A wild Pokemon in plain view: sneak up and battle it, watch it, or take a photo
@@ -1272,7 +1306,7 @@ async function wildSighting() {
         : motion === 'fly' ? (BATS.includes(id) ? ['flapping about restlessly', 'squeaking softly in the dark', 'resting its wings']
             : FLUTTER.includes(id) ? ['buzzing around the flowers', 'resting on a tall stalk', 'flitting about in circles']
             : ['pecking at seeds on the ground', 'preening its feathers', 'resting its wings'])
-        : night && loc !== 'cave' ? ['wandering in the moonlight', 'sniffing the dewy grass', 'yawning sleepily'] : SIGHT_DOING[loc] || ['wandering nearby']);
+        : night && loc !== 'cave' && loc !== 'hollow' ? ['wandering in the moonlight', 'sniffing the dewy grass', 'yawning sleepily'] : SIGHT_DOING[loc] || ['wandering nearby']);
     if (enc.shiny) gameState.stats.shinySeen = (gameState.stats.shinySeen || 0) + 1;
     await Dialogue.show([['SYS', `A wild ${name} is ${doing}.${enc.shiny ? ' Its colors look unusual... it might be shiny!' : enc.rarity === 'r' ? ' You have not seen many of those around here!' : ''} It has not noticed you yet.`], ...(enc.shiny ? shinyLesson() : [])]);
     const c = await Dialogue.ask('What do you do?', ['Sneak up and battle it', 'Watch it quietly', 'Take a photo for the Professor'], { auto: Math.random() < 0.6 ? 0 : 1 });
@@ -1482,6 +1516,7 @@ function showGuide() {
                 if (cur >= o.count) return;
                 let how = '';
                 if (o.type === 'win') how = 'Press EXPLORE to find wild Pokemon and trainers.';
+                if (o.type === 'rocket') how = 'Press EXPLORE. Rocket Grunts patrol this area.';
                 if (o.type === 'search') how = 'Press SEARCH. Your Prism Lens picks up the trail.';
                 if (ACT[o.type]) how = ACT[o.type].how;
                 if (o.type === 'catch') {
@@ -1554,6 +1589,8 @@ function selectMapArea(id) {
     renderMapInfo();
 }
 
+// the last story chapter set in an area (Shadow Hollow has two)
+const lastChapterIn = id => GD.STORY.reduce((n, c, i) => (c.area === id ? i : n), GD.AREAS[id].chapter);
 function areaStatus(id) {
     const st = gameState.story;
     const ch = currentChapter();
@@ -1561,7 +1598,7 @@ function areaStatus(id) {
         open: gameState.unlocked.includes(id),
         here: id === gameState.location,
         target: !!ch && ch.area === id,
-        cleared: st.complete || st.chapter > GD.AREAS[id].chapter
+        cleared: st.complete || st.chapter > lastChapterIn(id)
     };
 }
 
@@ -1698,17 +1735,21 @@ function travelTo(id) {
 // =====================================================================
 // A species from the area's pool, at a level that fits your team: from 3 below
 // to 1 above (rare ones a level higher), always inside the area's range.
-// How often a rare Pokemon turns up, by area: generous in the first areas so a new
-// player finds one early, harder further along. Each area also keeps a pity count:
-// after enough encounters there without a rare one, the next one is a rare for sure.
-const RARE_CHANCE = [0.25, 0.21, 0.18, 0.15, 0.13, 0.11, 0.1, 0.09];
-const RARE_PITY = [6, 7, 8, 9, 10, 11, 12, 12];
-// Shinies: one is all but guaranteed within the first few battles (so you learn what
-// they are), then it's a flat 1 in 30 per wild Pokemon (1 in 15 in an outbreak).
-const WILD_SHINY_ODDS = 1 / 30;
+// How often a rare Pokemon turns up. While your strongest Pokemon is still Lv 5 or
+// lower, rares show up a lot (1 in 4) so a new player finds one early and gets hooked.
+// After that they really are rare, and rarer still in later areas. Each area keeps a
+// pity count, so a very long dry streak there always ends with a rare one.
+const RARE_CHANCE = [0.07, 0.06, 0.05, 0.045, 0.04, 0.035, 0.03, 0.03, 0.03];
+const RARE_PITY = [25, 28, 30, 32, 35, 38, 40, 40, 40];
+const BEGINNER_RARE = 0.25, BEGINNER_PITY = 6;
+// Shinies: while you are still a beginner (Lv 5 or lower) one is all but guaranteed in
+// your first few battles, with a word on what it is. After that: 1 in 128 per wild
+// Pokemon (1 in 64 in a mass outbreak).
+const WILD_SHINY_ODDS = 1 / 128;
+const beginner = () => !gameState.team.length || Math.max(...gameState.team.map(m => m.level)) <= 5;
 function shinyChance(mul) {
     const st = gameState.stats;
-    if (!(st.shinySeen > 0) && st.battles >= 2) return st.battles >= 5 ? 1 : 0.35;
+    if (beginner() && !(st.shinySeen > 0) && st.battles >= 1) return st.battles >= 3 ? 1 : 0.5;
     return WILD_SHINY_ODDS * mul;
 }
 function pickWeighted(list) {
@@ -1723,10 +1764,13 @@ function rollEncounter(areaId, opts = {}) {
     const rares = pool.filter(p => p.r === 'r'), others = pool.filter(p => p.r !== 'r');
     // rares that only come out at another time of day are harder to find now
     const awake = rares.length ? Math.min(1, Math.max(...rares.map(p => p.mul))) : 0;
-    const chance = Math.min(0.7, RARE_CHANCE[ch] * (opts.rareBoost || 1) * (gameState.story.complete ? 1.5 : 1) * awake);
+    const easy = beginner();
+    // special spots (deep grass, fresh tracks) help, but only so much
+    const boost = 1 + ((opts.rareBoost || 1) - 1) * 0.75;
+    const chance = Math.min(0.35, (easy ? BEGINNER_RARE : RARE_CHANCE[ch] * boost) * (gameState.story.complete ? 1.5 : 1) * awake);
     const miss = gameState.rareMiss || (gameState.rareMiss = {});
     const counts = !opts.noRare && !opts.species;
-    const pity = counts && awake >= 0.5 && (miss[areaId] || 0) >= RARE_PITY[ch];
+    const pity = counts && awake >= 0.5 && (miss[areaId] || 0) >= (easy ? BEGINNER_PITY : RARE_PITY[ch]);
     const rare = rares.length > 0 && !opts.noRare && (pity || Math.random() < chance);
     let pick = pickWeighted(rare ? rares : others.length ? others : rares);
     const o = gameState.outbreak;
@@ -1760,6 +1804,7 @@ function makeBattle(kind, foes, extra = {}) {
         trainerName: extra.trainerName || '',
         boss: !!extra.boss,
         trainer: extra.trainer || null,
+        rocket: !!(extra.rocket || (extra.trainer && extra.trainer.rocket)),
         prize: extra.prize || 0,
         engine: new BE.Battle({
             kind, team: gameState.team, foes, trainerName: extra.trainerName || '',
@@ -1796,8 +1841,12 @@ async function startWildBattle(opts = {}) {
 // A wandering trainer challenges you: class fits the area, team fits the class.
 // You meet someone new each time where possible: the last few trainers you met don't
 // come back right away, and ones you've already beaten turn up less often.
-function pickTrainer(area) {
-    const weights = W.TRAINER_AREAS[area] || { youngster: 1 };
+function pickTrainer(area, only) {
+    let weights = W.TRAINER_AREAS[area] || { youngster: 1 };
+    if (only) {
+        const keep = Object.fromEntries(Object.entries(weights).filter(([k]) => only(TRAINERS[k])));
+        if (Object.keys(keep).length) weights = keep;
+    }
     const met = gameState.trainersMet || (gameState.trainersMet = {});
     const recent = gameState.recentTrainers || (gameState.recentTrainers = []);
     const all = [];
@@ -1831,7 +1880,7 @@ const TRAINER_BYE = [
 // opts.approach (default true): they walk up and ask first, so you can say no
 async function startTrainerBattle(opts = {}) {
     const loc = gameState.location;
-    const t = pickTrainer(loc);
+    const t = pickTrainer(loc, opts.rocket ? tc0 => tc0.rocket : null);
     const tc = TRAINERS[t.key];
     const name = `${tc.cls} ${t.nm}`;
     const met = gameState.trainersMet;
@@ -2071,7 +2120,7 @@ async function gainExp(mon, amount, participated, via = 'from the Exp. Share') {
         if (isActive && battle) Scene.fx('levelup');
         await wait(isActive ? 750 : 250);
         for (const key of M.newMovesAt(mon.id, mon.level)) await learnMove(mon, key);
-        const evo = M.levelEvolution(mon);
+        const evo = M.levelEvolution(mon, isNightNow());
         if (evo && !pendingEvolutions.some(e => e.mon === mon)) pendingEvolutions.push({ mon, to: evo.to });
         if (isPartner(mon) && [10, 20, 30].includes(mon.level)) queueBond('level' + mon.level);
     }
@@ -2213,6 +2262,7 @@ async function finishBattle(outcome) {
     });
 
     if (outcome === 'won' && !b.boss) storyEvent('win');
+    if (outcome === 'won' && b.rocket && !b.boss) storyEvent('rocket');
     if (outcome === 'won' && b.kind === 'trainer' && !b.boss) requestEvent('trainers');
     if (outcome === 'won') Quests.event('win', { area: gameState.location });
     if (outcome === 'won' && b.kind === 'trainer' && b.trainer) Quests.event('trainer', { cls: b.trainer.cls });
@@ -2243,6 +2293,8 @@ async function finishBattle(outcome) {
         await Dialogue.show([['@' + b.trainerName, b.loseLine || 'Great battle! Good luck out there.']]);
         queueBond('firstTrainer');
     }
+    // area-story battles carry on with their scene afterwards
+    if (b.onEnd) await b.onEnd(outcome);
     await runEvolutions();
     checkLevelRequest();
     await playBonds();
@@ -2528,11 +2580,13 @@ function tradePokemon(index, btn) {
     showTradingPost();
 }
 
-// Pokedex: everything you have seen and caught (Kanto #001-#151)
+// Pokedex: everything you have seen and caught (Kanto #001-#151, then the
+// far-off species that live past the Kanto routes)
+const DEX_IDS = Object.keys(window.PokeData.species).map(Number).sort((a, b) => a - b);
 function showPokedex() {
     const dex = gameState.dex;
     const cells = [];
-    for (let id = 1; id <= 151; id++) {
+    for (const id of DEX_IDS) {
         const seen = dex.seen.includes(id), caught = dex.caught.includes(id);
         const sp = M.species(id);
         cells.push(`<button class="dex-cell ${caught ? 'caught' : seen ? 'seen' : ''}" ${seen ? `onclick="showDexEntry(${id})"` : 'disabled'}>
@@ -2547,7 +2601,7 @@ function showDexEntry(id) {
     const sp = M.species(id);
     const caught = gameState.dex.caught.includes(id);
     const labels = ['HP', 'Attack', 'Defense', 'Sp. Atk', 'Sp. Def', 'Speed'];
-    const evo = sp.evo.map(e => `${M.species(e.to).name} (${e.trigger === 'level-up' ? `Lv ${e.level}` : e.trigger === 'use-item' ? (GD.ITEMS[e.item] ? GD.ITEMS[e.item].name : e.item) : 'trade'})`).join(', ');
+    const evo = sp.evo.map(e => `${M.species(e.to).name} (${M.evoHow(e)})`).join(', ');
     openInfoModal(`#${String(id).padStart(3, '0')} ${sp.name.toUpperCase()}`, `
         <div class="dex-entry">
             <img src="${M.spriteUrl(id)}" alt="${escapeHtml(sp.name)}">
@@ -2635,7 +2689,8 @@ function awardList() {
         { icon: 'shovel', name: 'Fossil Hunter', desc: 'Dig up a fossil', ok: (gameState.story.fossils || []).length > 0 },
         { icon: 'board', name: 'Quest Master', desc: 'Finish 10 Quest Board jobs', ok: (s.quests || 0) >= 10 },
         { icon: 'shiny', name: 'Shiny Hunter', desc: 'Catch a shiny Pokemon', ok: (s.shinyCaught || 0) >= 1 },
-        { icon: 'guide', name: 'Champion of the Prism', desc: 'Finish the story', ok: gameState.story.complete }
+        { icon: 'guide', name: 'Champion of the Prism', desc: 'Restore the Prism', ok: gameState.story.complete || !!gameState.story.champion },
+        { icon: 'badge', name: 'Rocket Buster', desc: 'Drive Team Rocket out of the region', ok: gameState.story.complete }
     ];
 }
 
@@ -2803,6 +2858,14 @@ function loadGame(initial) {
     }
     st.bonds = st.bonds || {};
     migrateObjectives(st, (parsed.story && parsed.story.objV) || 1);
+    // Saves that finished the story before Team Rocket arrived pick it up from there
+    if (st.complete && GD.STORY[st.chapter]) {
+        st.complete = false;
+        st.champion = true;
+        st.progress = {};
+        st.bossReady = false;
+        unlockArea(GD.STORY[st.chapter].area);
+    }
     ensureWorld();
     gameState.stats.playSec = gameState.stats.playSec || 0;
     gameState.stats.started = gameState.stats.started || Date.now();

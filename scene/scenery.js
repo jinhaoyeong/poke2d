@@ -659,11 +659,11 @@
     // land, then flies off).
     const HAZE = {
         meadow: ['#cfe8fa', 0.12], forest: ['#d8f0c0', 0.14], coast: ['#c4e4f4', 0.1], canyon: ['#e07a6a', 0.14],
-        snow: ['#dfe8f4', 0.16], marsh: ['#8e9aa6', 0.22], night: ['#1e2858', 0.2], cave: ['#1c1530', 0.12]
+        snow: ['#dfe8f4', 0.16], marsh: ['#8e9aa6', 0.22], night: ['#1e2858', 0.2], cave: ['#1c1530', 0.12], hollow: ['#3a1238', 0.16]
     };
     const DEBRIS = {
         meadow: ['#7ccd5e', '#4fa63a'], forest: ['#6aa84a', '#2f6a28'], coast: ['#efd9aa', '#d6bb84'], canyon: ['#eab47a', '#c98a50'],
-        snow: ['#ffffff', '#dfe8f4'], marsh: ['#5e8a4a', '#4a5a3a'], night: ['#3a6a58', '#2a4a40'], cave: ['#6a6084', '#4a4060']
+        snow: ['#ffffff', '#dfe8f4'], marsh: ['#5e8a4a', '#4a5a3a'], night: ['#3a6a58', '#2a4a40'], cave: ['#6a6084', '#4a4060'], hollow: ['#4a3a50', '#2e2234']
     };
     const MAX_ROAMING = { coast: 2, default: 1 };
     const imgs = new Map();

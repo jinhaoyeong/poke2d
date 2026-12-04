@@ -325,8 +325,8 @@ const Sound = (() => {
     }
 
     // ------------------------------------------------------------ footsteps, grass and places
-    const GROUND = { meadow: 'grass', forest: 'grass', night: 'grass', coast: 'sand', canyon: 'gravel', snow: 'snow', cave: 'stone', marsh: 'mud' };
-    const GRASSY = ['meadow', 'forest', 'night', 'marsh'];
+    const GROUND = { meadow: 'grass', forest: 'grass', night: 'grass', coast: 'sand', canyon: 'gravel', snow: 'snow', cave: 'stone', marsh: 'mud', hollow: 'grass' };
+    const GRASSY = ['meadow', 'forest', 'night', 'marsh', 'hollow'];
     function footstep(kind, alt) {
         const p = alt ? 1.08 : 0.94;
         switch (kind) {
@@ -388,7 +388,9 @@ const Sound = (() => {
             }
         };
     }
-    const BEDS = { coast: 'waves', snow: 'wind', canyon: 'wind', marsh: 'rain', cave: 'cave' };
+    const BEDS = { coast: 'waves', snow: 'wind', canyon: 'wind', marsh: 'rain', cave: 'cave', hollow: 'wind' };
+    // a far-off howl in Shadow Hollow (rises, wavers, falls away)
+    function howl(at) { const f = rand(330, 420); tone({ type: 'sine', f, path: [[0.35, 1.5], [0.75, 1.42], [1, 0.9]], at, dur: 1.4, vol: 0.026, vib: [5, 0.012], atk: 0.25, rel: 0.5, echo: 0.8, bus: 'amb' }); }
     function cricket(at) { for (let i = 0; i < 3; i++) tone({ type: 'sine', f: 4300, at: at + i * 0.06, dur: 0.04, vol: 0.02, trem: [60, 0.9], bus: 'amb' }); }
     function bird(at) {
         const base = rand(2200, 3400);
@@ -452,6 +454,22 @@ const Sound = (() => {
                   G5 - Ab5 G5 F5 - Eb5 - | F5 - Eb5 D5 C5 - - G4 | Ab4 - C5 - Bb4 - D5 - | B4 - - - D5 - G5 - |`,
             bass: 'r r r r r r o r', arp: '1 5 8 5 1 5 8 5 1 5 8 5 1 5 8 5', drums: 'k h s h k k s h'
         }
+    };
+    // Shadow Hollow: slow and uneasy
+    TRACKS.hollow = {
+        bpm: 74, lead: { type: 'triangle', vol: 0.085, vib: [4, 0.012] }, echo: 0.5, arpVol: 0.016, bassVol: 0.1, drumVol: 0.22,
+        chords: 'Em Em C B Em Em Am B',
+        mel: `B4 - - . G5 - F#5 - | E5 - - - . . B4 - | C5 - E5 - G5 - F#5 E5 | D#5 - - - . . . . |
+              E5 - - . B5 - A5 - | G5 - F#5 - E5 - . . | A5 - G5 - F#5 - E5 - | D#5 - - - B4 - - - |`,
+        bass: 'r - - - - - 5 -', arp: '1 . 5 . 8 . 5 .', drums: 'k . . . . . h .'
+    };
+    // battles against Team Rocket: fast, sneaky and a little cocky
+    TRACKS.rocket = {
+        bpm: 168, lead: { type: 0.25, vol: 0.06, vib: [6, 0.004] }, arpVol: 0.02, bassVol: 0.13, drumVol: 0.62,
+        chords: 'Dm Dm Bb C Dm Dm Gm A',
+        mel: `D5 . D5 F5 . D5 A5 . | G#5 . A5 . F5 . D5 . | Bb4 . D5 F5 . Bb5 . A5 | G5 - E5 - C5 - E5 . |
+              D5 . F5 . A5 . D6 . | C#6 . D6 . A5 . F5 . | G5 . Bb5 . D6 . Bb5 . | A5 - - . C#6 - E6 . |`,
+        bass: 'r r o r r o r r', arp: '1 5 8 5 1 5 8 5 1 5 8 5 1 5 8 5', drums: 'k h s h k k s s'
     };
     TRACKS.title = { ...TRACKS.field, bpm: 100, drums: null, drumVol: 0 };
     // one-off jingles: { bpm, mel, chords, bassVol, bus, lead }
@@ -548,7 +566,7 @@ const Sound = (() => {
         if (!def) return;
         const gain = ctx.createGain();
         gain.gain.setValueAtTime(0, now);
-        gain.gain.linearRampToValueAtTime(1, now + (id === 'wild' || id === 'trainer' || id === 'boss' ? 0.15 : 1.2));
+        gain.gain.linearRampToValueAtTime(1, now + (id === 'wild' || id === 'trainer' || id === 'boss' || id === 'rocket' ? 0.15 : 1.2));
         gain.connect(bus.music);
         cur = { id, key, def, C: compile(def), gain, i: 0, next: now + 0.12, dt: 60 / def.bpm / 2 };
     }
@@ -572,15 +590,15 @@ const Sound = (() => {
     }
 
     // ------------------------------------------------------------ what plays when
-    const AREA_MUSIC = { meadow: ['field', 0], forest: ['field', -2], coast: ['field', 2], canyon: ['trek', 0], snow: ['trek', -3], marsh: ['cave', 2], cave: ['cave', 0], night: ['night', 0] };
+    const AREA_MUSIC = { meadow: ['field', 0], forest: ['field', -2], coast: ['field', 2], canyon: ['trek', 0], snow: ['trek', -3], marsh: ['cave', 2], cave: ['cave', 0], night: ['night', 0], hollow: ['hollow', 0] };
     let encountering = false;
     function pickMusic(S) {
         if (typeof gameStarted !== 'undefined' && !gameStarted) return ['title', 0];
         if (!S || !S.biomeId) return [null, 0];
         const b = typeof battle !== 'undefined' ? battle : null;
-        if (S.mode === 'battle' || encountering) return [b && b.boss ? 'boss' : b && b.kind === 'trainer' ? 'trainer' : 'wild', 0];
+        if (S.mode === 'battle' || encountering) return [b && b.boss ? 'boss' : b && b.rocket ? 'rocket' : b && b.kind === 'trainer' ? 'trainer' : 'wild', 0];
         const a = AREA_MUSIC[S.biomeId] || ['field', 0];
-        if (a[0] !== 'cave' && SK.DayCycle && SK.DayCycle.nightK(S) > 0.6) return ['night', 0];
+        if (a[0] !== 'cave' && a[0] !== 'hollow' && SK.DayCycle && SK.DayCycle.nightK(S) > 0.6) return ['night', 0];
         return a;
     }
     const levels = new Map();
@@ -616,6 +634,7 @@ const Sound = (() => {
             ambT = rand(2.5, 6);
             const night = SK.DayCycle ? SK.DayCycle.nightK(S) > 0.5 : false;
             if (S.biomeId === 'cave') drip(0);
+            else if (S.biomeId === 'hollow') { if (Math.random() < 0.35) howl(0); else cricket(0); }
             else if (night && S.biomeId !== 'snow') { cricket(0); if (Math.random() < 0.6) cricket(rand(0.3, 0.7)); }
             else if (['meadow', 'forest'].includes(S.biomeId) && Math.random() < 0.7) bird(0);
         }

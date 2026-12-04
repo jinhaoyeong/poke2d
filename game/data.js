@@ -43,9 +43,10 @@ window.GameData = (function () {
         marsh: { chapter: 4, levels: [17, 22], pool: [[88, 'c'], [109, 'c'], [60, 'c'], [23, 'c'], [48, 'u'], [100, 'u'], [81, 'u'], [114, 'u'], [54, 'u'], [125, 'r'], [147, 'r']] },
         snow: { chapter: 5, levels: [21, 26], pool: [[86, 'c'], [90, 'c'], [66, 'c'], [74, 'c'], [87, 'u'], [124, 'u'], [35, 'u'], [143, 'r'], [131, 'r']] },
         night: { chapter: 6, levels: [25, 31], pool: [[41, 'c'], [92, 'c'], [52, 'c'], [96, 'c'], [63, 'u'], [39, 'u'], [35, 'u'], [93, 'u'], [133, 'r'], [132, 'r']] },
-        cave: { chapter: 7, levels: [30, 37], pool: [[41, 'c'], [42, 'c'], [74, 'c'], [66, 'c'], [75, 'u'], [95, 'u'], [67, 'u'], [140, 'r'], [138, 'r'], [147, 'r'], [148, 'r']] }
+        cave: { chapter: 7, levels: [30, 37], pool: [[41, 'c'], [42, 'c'], [74, 'c'], [66, 'c'], [75, 'u'], [95, 'u'], [67, 'u'], [140, 'r'], [138, 'r'], [147, 'r'], [148, 'r']] },
+        hollow: { chapter: 8, levels: [35, 42], pool: [[262, 'c'], [510, 'c'], [229, 'c'], [552, 'c'], [215, 'u'], [302, 'u'], [624, 'u'], [42, 'u'], [359, 'r'], [571, 'r']] }
     };
-    const AREA_ORDER = ['meadow', 'forest', 'coast', 'canyon', 'marsh', 'snow', 'night', 'cave'];
+    const AREA_ORDER = ['meadow', 'forest', 'coast', 'canyon', 'marsh', 'snow', 'night', 'cave', 'hollow'];
 
     // ------------------------------------------------------------------ people
     const SPRITE = n => `https://play.pokemonshowdown.com/sprites/trainers/${n}.png`;
@@ -69,7 +70,11 @@ window.GameData = (function () {
         picnicker: { x0: 22, y0: 25, x1: 56, y1: 78 },
         pokefanf: { x0: 20, y0: 12, x1: 59, y1: 79 },
         teacher: { x0: 16, y0: 5, x1: 54, y1: 74 },
-        supernerd: { x0: 9, y0: 17, x1: 66, y1: 72 }
+        supernerd: { x0: 9, y0: 17, x1: 66, y1: 72 },
+        rocketgrunt: { x0: 17, y0: 9, x1: 58, y1: 73 },
+        rocketgruntf: { x0: 18, y0: 9, x1: 67, y1: 75 },
+        ariana: { x0: 13, y0: 1, x1: 58, y1: 79 },
+        giovanni: { x0: 22, y0: 0, x1: 60, y1: 79 }
     };
 
     // Playable characters (pick one at the start)
@@ -121,6 +126,10 @@ window.GameData = (function () {
         NYX: { name: 'LEADER NYX', sprite: 'psychic' },
         QUINN: { name: 'AIDE QUINN', sprite: 'scientistf' },
         JUN: { name: 'BLACK BELT JUN', sprite: 'blackbelt' },
+        GRUNT: { name: 'ROCKET GRUNT', sprite: 'rocketgrunt' },
+        GRUNTF: { name: 'ROCKET GRUNT', sprite: 'rocketgruntf' },
+        SABLE: { name: 'EXECUTIVE SABLE', sprite: 'ariana' },
+        GIOVANNI: { name: 'GIOVANNI', sprite: 'giovanni' },
         NURSE: { name: 'NURSE' },
         SYS: { name: '' }
     };
@@ -160,7 +169,7 @@ window.GameData = (function () {
                 25: "{cry} ({partner}'s red cheeks crackle with excitement!)"
             },
             objectives: [
-                { type: 'win', count: 2, label: 'Win 2 battles' },
+                { type: 'win', count: 3, label: 'Win 3 battles' },
                 { type: 'catch', count: 1, label: 'Catch a Pokemon' },
                 { type: 'quiz', count: 1, label: "Pass Aide Quinn's quiz" }
             ],
@@ -215,7 +224,7 @@ window.GameData = (function () {
             objectives: [
                 { type: 'search', count: 2, label: 'Find glowing traces', clues: ['A trail of glittering violet dust leads deeper into the trees.', 'A broken branch still pulses with violet light. Something big passed through here.'] },
                 { type: 'rescue', count: 1, label: 'Rescue a frightened Pokemon' },
-                { type: 'win', count: 2, label: 'Win 2 battles' }
+                { type: 'win', count: 3, label: 'Win 3 battles' }
             ],
             ready: [
                 ['SYS', 'The Prism Lens starts to shriek! Something huge is thrashing through the trees nearby...'],
@@ -261,7 +270,7 @@ window.GameData = (function () {
             objectives: [
                 { type: 'fishing', count: 2, label: 'Reel in 2 catches' },
                 { type: 'catch', count: 1, types: ['water'], label: 'Catch a Water-type' },
-                { type: 'win', count: 3, label: 'Win 3 battles' }
+                { type: 'win', count: 4, label: 'Win 4 battles' }
             ],
             ready: [
                 ['ODE', 'Psst! Over by the rocks. One of those coat-wearers is fiddling with the machine.'],
@@ -309,7 +318,7 @@ window.GameData = (function () {
             objectives: [
                 { type: 'search', count: 3, label: 'Read the ruin glyphs', clues: ['A glyph shows seven lights circling a great crystal.', 'A glyph shows a shadow swallowing the moon, and every Pokemon falling silent.', 'A glyph shows a trainer and a Pokemon holding the crystal together.'] },
                 { type: 'dig', count: 2, label: 'Dig up 2 relics' },
-                { type: 'win', count: 3, label: 'Win 3 battles' }
+                { type: 'win', count: 4, label: 'Win 4 battles' }
             ],
             ready: [
                 ['SYS', 'Footsteps echo through the canyon. Someone has been following your trail...'],
@@ -357,7 +366,7 @@ window.GameData = (function () {
             },
             objectives: [
                 { type: 'rescue', count: 2, label: 'Rescue stranded Pokemon' },
-                { type: 'win', count: 4, label: 'Win 4 battles' },
+                { type: 'win', count: 5, label: 'Win 5 battles' },
                 { type: 'catch', count: 1, label: 'Catch a Pokemon' }
             ],
             ready: [
@@ -407,7 +416,7 @@ window.GameData = (function () {
             objectives: [
                 { type: 'search', count: 2, label: 'Trace the frozen song', clues: ['The ice hums louder near the tallest pine.', 'Violet light shines up through a crack in the frozen lake.'] },
                 { type: 'forage', count: 2, label: 'Gather berries for the shelter' },
-                { type: 'win', count: 4, label: 'Win 4 battles' }
+                { type: 'win', count: 5, label: 'Win 5 battles' }
             ],
             ready: [
                 ['SYS', 'The song becomes a roar. Cracks race across the frozen lake!'],
@@ -454,7 +463,7 @@ window.GameData = (function () {
             },
             objectives: [
                 { type: 'silhouette', count: 2, label: 'Name 2 Pokemon in the dark' },
-                { type: 'win', count: 5, label: 'Win 5 battles' },
+                { type: 'win', count: 6, label: 'Win 6 battles' },
                 { type: 'catch', count: 1, types: ['ghost', 'psychic', 'poison', 'normal', 'fairy'], label: 'Catch a night Pokemon' }
             ],
             ready: [
@@ -501,7 +510,7 @@ window.GameData = (function () {
             objectives: [
                 { type: 'search', count: 3, label: 'Locate the Prism core', clues: ['The crystals here pulse in time, like a heartbeat.', 'A tunnel of violet light opens deeper in the cave.', 'You can feel the core humming just ahead.'] },
                 { type: 'training', count: 1, label: 'Train with Black Belt Jun' },
-                { type: 'win', count: 4, label: 'Win 4 battles' }
+                { type: 'win', count: 5, label: 'Win 5 battles' }
             ],
             ready: [
                 ['SYS', "A wall of crystal parts like a curtain. Violet light pours from the cavern's heart."],
@@ -537,6 +546,131 @@ window.GameData = (function () {
             },
             reward: { shard: 7 },
             recap: "Deep in Crystal Cavern you defeated Nyx. When her Dragonair chose to protect her, she finally understood. The Prism was restored, and you became Champion of the Prism!"
+        },
+        // ---- after the Prism: Team Rocket comes for the Dark-types of Shadow Hollow
+        {
+            area: 'hollow', title: 'Shadows over the Hollow', npc: 'KAI',
+            goal: 'Team Rocket has crept into Shadow Hollow and is putting collars on its Dark-type Pokemon. Find out what they are planning and stop them.',
+            intro: [
+                ['SYS', 'A few nights after the Prism was restored, Professor Oak calls. He sounds worried.'],
+                ['OAK', '{name}, sorry to wake you. Something is wrong beyond Crystal Cavern.'],
+                ['OAK', 'There is a valley out there that hardly any map shows. Shadow Hollow. The sun never fully rises over it, and Dark-type Pokemon live there that you will not find anywhere else.'],
+                ['OAK', 'Tonight every Dark-type in the Hollow went silent at once. Then my instruments caught a signal on an old Team Eclipse frequency.'],
+                ['PLAYER', 'Team Eclipse? But Nyx gave up!'],
+                ['OAK', "Nyx is right here in my lab, helping me. Whoever is out there, it isn't her."],
+                ['KAI', 'Yo! Knew you would come. I followed a bunch of people in black uniforms through the cavern. Big red R on their shirts.'],
+                ['KAI', "Team Rocket. They're a gang from Kanto. They steal Pokemon and sell them, and they never care who gets hurt."],
+                ['MOMENT'],
+                ['KAI', "They're catching every Dark-type they can find. Let's crash their party. You take the trails, I'll scout the cliffs."],
+                ['OAK', 'Be careful, both of you. Dark-types are clever, not cruel. If one stares at you, it may be trying to warn you.']
+            ],
+            moments: {
+                1: '{cry} ({partner} presses close against your leg. The dark trees make its leaves droop.)',
+                4: "{cry} ({partner}'s flame flares up, pushing back the gloom around you.)",
+                7: '{cry} ({partner} peers into the dusk, ready to spray anything that moves.)',
+                25: '{cry} ({partner} sparks a little light from its cheeks so you can see the path.)'
+            },
+            objectives: [
+                { type: 'rocket', count: 4, label: 'Defeat 4 Team Rocket Grunts' },
+                { type: 'catch', count: 1, types: ['dark'], label: 'Catch a Dark-type' },
+                { type: 'win', count: 6, label: 'Win 6 battles' }
+            ],
+            ready: [
+                ['SYS', 'A siren wails across the valley. Searchlights sweep the treetops from the hill.'],
+                ['KAI', "That's their hideout! And someone is coming out of it... someone important."]
+            ],
+            boss: {
+                kind: 'trainer', who: 'SABLE', money: 4000, iv: 22, smart: 0.88,
+                teams: [[[510, 39], [435, 40], [552, 40], [229, 41], [215, 42]], [[262, 39], [198, 40], [435, 40], [302, 41], [229, 42]], [[510, 39], [552, 40], [215, 40], [262, 41], [229, 42]]],
+                intro: [
+                    ['SABLE', "So you're the kid who knocked Team Eclipse flat. I expected someone taller."],
+                    ['SABLE', "I'm Sable, Executive of Team Rocket. Eclipse left their toys lying around, so we picked them up."],
+                    ['SABLE', "Their shard tech makes a lovely collar. Snap one on a Dark-type and it obeys whoever holds the remote. An army that never says no."],
+                    ['CHOICE', 'Sable twirls a black collar around one finger.', [
+                        ['Take those collars off them!', [['SABLE', "Make me. That's how this works, isn't it?"]]],
+                        ["You're just thieves with gadgets.", [['SABLE', 'Thieves with a business plan, sweetie. Big difference.']]]
+                    ]],
+                    ['SABLE', "Let's see if you're worth the fuss the Boss makes about you."]
+                ],
+                win: [
+                    ['SABLE', 'Unbelievable. You fight like your Pokemon actually trust you.'],
+                    ['PLAYER', "They do. That's something a collar can never give you."],
+                    ['SABLE', 'Cute speech. Save it for the Boss. He lands at the hideout tonight, and he does not lose.'],
+                    ['SYS', 'Sable throws down a smoke bomb. When it clears she is gone, and a ring of keys lies in the dirt.'],
+                    ['KAI', "Hideout keys! Either she dropped them on purpose, or she's sloppier than she looks."],
+                    ['SYS', 'Your Pokegear crackles. It is a voice you know.'],
+                    ['NYX', "{name}, it's Nyx. Those collars run on my old shard designs. I can switch them off from inside, but I have to get close."],
+                    ['NYX', "I'm coming to the Hollow. This time, let me help fix what I started."]
+                ],
+                lose: [['SABLE', 'Run along home, little Champion. The grown-ups are working.']]
+            },
+            reward: {},
+            recap: 'Team Rocket invaded Shadow Hollow to collar its Dark-type Pokemon with stolen Team Eclipse technology. You beat Executive Sable, who warned that the Rocket Boss himself was on his way. Nyx offered to help shut the collars down.'
+        },
+        {
+            area: 'hollow', arc: 'hideout', title: 'The Rocket Hideout', npc: 'NYX',
+            goal: "Team Rocket's Boss is coming to Shadow Hollow. Sneak into the hideout with Nyx, free the collared Pokemon and stop him.",
+            intro: [
+                ['NYX', 'Hello again, {name}. I know. The last time we met, I was trying to freeze the whole world.'],
+                ['NYX', 'The Professor took me back as his assistant. I have been trying to earn that ever since.'],
+                ['CHOICE', 'Nyx waits for your answer.', [
+                    ['Welcome to the team.', [['NYX', "...Thank you. I won't waste it."]]],
+                    ['Prove it.', [['NYX', "That's fair. Watch me."]]]
+                ]],
+                ['NYX', 'Every collar listens to one transmitter inside the hideout. A Shadow Amplifier. I know, because I designed it.'],
+                ['KAI', "Someone else wants to help us get in. Don't freak out."],
+                ['ROOK', 'Heh... hey, kid. Remember me? Rook. From the beach.'],
+                ['ROOK', "When Eclipse fell apart, Team Rocket hired half of us. I lasted a week. They kick their Pokemon. I couldn't do it."],
+                ['ROOK', 'I know the guard routes and the door codes. Let me make up for the Tide Siphon.'],
+                ['MOMENT'],
+                ['NYX', "Clear the guards, find the Amplifier and free every Pokemon you can. I'll handle the machine."]
+            ],
+            moments: {
+                1: "{cry} ({partner} sniffs at a cage door, then looks at you. 'Open it,' its eyes say.)",
+                4: "{cry} ({partner}'s tail flame lights the dark corridor ahead.)",
+                7: '{cry} ({partner} tucks into its shell at every clank of the pipes... then bravely pops back out.)',
+                25: "{cry} ({partner}'s ears twitch at the hum of the machines. It does not like this place.)"
+            },
+            objectives: [
+                { type: 'rocket', count: 3, label: 'Clear 3 hideout guards' },
+                { type: 'search', count: 3, label: 'Track down the Shadow Amplifier', clues: ['A thick cable runs under the floor grate, glowing faint violet.', 'The cable splits into dozens of thin wires, each one tagged with a Pokemon name.', 'Behind a heavy door, something huge thrums like a heartbeat. The Amplifier!'] },
+                { type: 'win', count: 5, label: 'Win 5 battles' }
+            ],
+            ready: [
+                ['SYS', 'Every light in the hideout turns red. Slow, heavy footsteps echo down the corridor.'],
+                ['NYX', "{name}... he's here. I'll keep working on the Amplifier. Don't let him reach me."]
+            ],
+            boss: {
+                kind: 'trainer', who: 'GIOVANNI', money: 10000, iv: 26, smart: 0.92,
+                teams: [[[53, 44], [112, 45], [34, 45], [553, 46], [248, 48]], [[53, 44], [31, 45], [553, 45], [112, 46], [248, 48]], [[53, 44], [34, 45], [625, 45], [553, 46], [248, 48]]],
+                intro: [
+                    ['GIOVANNI', 'So this is the child who has been taking my operation apart. Sable did not exaggerate.'],
+                    ['GIOVANNI', 'Do you know why I came to this forgotten valley? Dark-type Pokemon fear nothing. With the Amplifier, every one of them would answer to me.'],
+                    ['GIOVANNI', 'An army without fear and without doubt. Every region would pay whatever I asked.'],
+                    ['CHOICE', 'Giovanni straightens his hat.', [
+                        ["Pokemon aren't soldiers!", [['GIOVANNI', 'Everything is a soldier, child. The only question is whose.']]],
+                        ["You'll have to get past me.", [['GIOVANNI', 'I intend to. Thoroughly.']]]
+                    ]],
+                    ['GIOVANNI', 'Come. Show me what a Champion is worth.']
+                ],
+                win: [
+                    ['GIOVANNI', '...Hm. Remarkable. No one has pushed me this far in years.'],
+                    ['SYS', 'A deep hum fills the hideout, then cuts out. Nyx has shut down the Shadow Amplifier!'],
+                    ['SYS', 'All across Shadow Hollow, collars click open and drop into the grass.'],
+                    ['NYX', "It's off! Every collar is open. They're free!"],
+                    ['GIOVANNI', 'So the Eclipse girl turned against her own invention. How sentimental.'],
+                    ['GIOVANNI', 'Very well. Team Rocket leaves this region. For now.'],
+                    ['GIOVANNI', 'Remember my face, Champion. To a patient man, a setback is only a lesson.'],
+                    ['SYS', 'Giovanni walks out into the dusk without looking back. A helicopter lifts over the dead trees and is gone.'],
+                    ['ROOK', "Ha! HA! We did it! I've never seen the Boss walk away from anything!"],
+                    ['KAI', "Not bad, Champion. Okay, really good. Don't let it go to your head."],
+                    ['OAK', '{name}, Nyx, Kai... and Rook, was it? Shadow Hollow is safe because of all of you.'],
+                    ['PARTNER', '{cry} ({partner} watches a pack of freed Mightyena run howling into the dusk, and howls right along with them.)']
+                ],
+                lose: [['GIOVANNI', 'Predictable. Go home, child, and leave the world to those who know how to run it.']]
+            },
+            reward: {},
+            recap: 'With Nyx, Kai and Rook you stormed the Rocket Hideout. You defeated Giovanni, the Boss of Team Rocket, while Nyx shut down the Shadow Amplifier and freed every collared Pokemon. Team Rocket fled the Prism Region.'
         }
     ];
 
@@ -579,7 +713,8 @@ window.GameData = (function () {
         marsh: ['Thunder rumbles across the marsh.', 'Rain drums on the reeds.', 'Strange machinery beeps somewhere in the fog.'],
         snow: ['Snow crunches under your feet.', 'Your breath fogs in the cold air.', 'The ice seems to hum softly.'],
         night: ['Stars glitter overhead.', 'Fireflies drift across the plains.', 'The moon seems unusually bright.'],
-        cave: ['Crystals pulse with soft light.', 'Water drips somewhere in the dark.', 'The cave walls hum with energy.']
+        cave: ['Crystals pulse with soft light.', 'Water drips somewhere in the dark.', 'The cave walls hum with energy.'],
+        hollow: ['Something howls far off in the dusk.', 'A pair of red eyes blinks in the trees, then is gone.', 'A searchlight sweeps over the treetops.', 'A broken black collar lies in the grass.']
     };
 
     return {

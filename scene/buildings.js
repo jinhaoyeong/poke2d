@@ -885,6 +885,56 @@
 
         // the humming generator: a concrete plant with vents, pipes, warning stripes,
         // a roof fan and a crackling coil
+        // Rocket hideout: a squat concrete bunker with a red band, a big R badge, red-lit
+        // slit windows, a steel door, a radar mast with a beacon and a wire fence
+        hideout(g, x, y, s, r, p = {}) {
+            const P = Object.assign({ wall: '#5c5a68', roof: '#34323e', mark: '#d8282e' }, p);
+            const w = R(s * 1.05), hw = R(s * 0.42), dx = R(s * 0.28), dy = R(s * 0.18);
+            const x0 = R(x - (w + dx) / 2), x1 = x0 + w, yb = R(y), top = yb - hw;
+            sideWall(g, x1, yb, top, dx, dy, dk(P.wall, 0.32), 'none');
+            frontWall(g, x0, x1, yb, top, P.wall, 'none');
+            for (let xx = x0 + R(w / 4); xx < x1 - 2; xx += R(w / 4)) box(g, xx, top + 3, 1, hw - 3, dk(P.wall, 0.14));
+            poly(g, [[x0 - 1, top], [x1 + 1, top], [x1 + 1 + dx, top - dy], [x0 - 1 + dx, top - dy]], P.roof);
+            box(g, x0 - 1, top - 1, w + 2, 2, lt(P.roof, 0.22));
+            pline(g, x1 + 1, top - 1, x1 + 1 + dx, top - 1 - dy, lt(P.roof, 0.22), 2);
+            // red band along the front
+            const by = top + R(hw * 0.16);
+            box(g, x0, by, w, 2, P.mark); box(g, x0, by, w, 1, lt(P.mark, 0.25));
+            // the R badge
+            const k = Math.max(1, R(s * 0.045)), gw = 3 * k, gh = 5 * k;
+            const bx = R(x0 + w * 0.2), bcy = R(top + hw * 0.55), rad = Math.max(gh * 0.7, 4);
+            g.fillStyle = '#1e1c24'; circle(g, bx, bcy, rad + 1);
+            g.fillStyle = '#f2f2f2'; circle(g, bx, bcy, rad);
+            FONT.R.forEach((row, j) => { for (let i = 0; i < 3; i++) if (row[i] === 'X') box(g, bx - R(gw / 2) + i * k, bcy - R(gh / 2) + j * k, k, k, P.mark); });
+            // slit windows glowing red
+            const lights = [];
+            const ww = Math.max(4, R(w * 0.16)), wy = top + R(hw * 0.36);
+            for (const u of [0.48, 0.8]) {
+                const wx = R(x0 + w * u - ww / 2);
+                box(g, wx - 1, wy - 1, ww + 2, 4, '#1e1c24'); box(g, wx, wy, ww, 2, '#ff4a3a'); box(g, wx, wy, ww, 1, '#ffa08a');
+                lights.push([wx + ww / 2 - x, wy + 1 - y, Math.max(7, ww * 1.3), '#ff5a4a']);
+            }
+            // steel door with a lamp
+            const dw = Math.max(5, R(s * 0.15)), dh = Math.max(8, R(hw * 0.56)), dX = R(x0 + w * 0.64 - dw / 2);
+            box(g, dX - 1, yb - dh - 1, dw + 2, dh + 1, '#1e1c24'); box(g, dX, yb - dh, dw, dh, '#6e6e7c');
+            box(g, dX, yb - dh, dw, 1, '#9090a0'); box(g, dX + R(dw / 2), yb - dh, 1, dh, '#4e4e5c');
+            for (let yy = yb - dh + 2; yy < yb - 1; yy += 3) box(g, dX + 1, yy, dw - 2, 1, '#5e5e6c');
+            box(g, dX - 3, yb - 1, dw + 6, 2, '#4a4852'); box(g, dX - 3, yb - 1, dw + 6, 1, '#6a6872');
+            lights.push([dX + dw / 2 - x, yb - dh - 3 - y, s * 0.14, '#ffcf70']);
+            box(g, dX + R(dw / 2) - 1, yb - dh - 3, 3, 2, '#ffe08a');
+            // radar mast on the roof
+            const mx = R(x1 - w * 0.12 + dx / 2), my = R(top - dy / 2), mh = R(s * 0.55);
+            box(g, mx, my - mh, 1, mh, '#2a2830');
+            for (let yy = my - mh + 3; yy < my; yy += 4) pline(g, mx - 2, yy, mx + 2, yy + 3, '#3a3840');
+            g.fillStyle = '#8a8896'; SK.ellipse(g, mx - R(s * 0.08), my - R(mh * 0.6), s * 0.07, s * 0.035);
+            // wire fence on the left
+            const fx0 = x0 - R(s * 0.32);
+            for (let xx = fx0; xx < x0 - 1; xx += 3) box(g, xx, yb - R(s * 0.2), 1, R(s * 0.2) + 1, '#4a4852');
+            for (const fy of [0.18, 0.1]) pline(g, fx0, yb - R(s * fy), x0 - 1, yb - R(s * fy), '#7a7888');
+            for (let xx = fx0 + 1; xx < x0 - 1; xx += 2) box(g, xx, yb - R(s * 0.2) - 1, 1, 1, '#9a98a8');
+            return { lights, beacon: [mx - x, my - mh - 1 - y], door: dX + dw / 2 - x, doorW: dw, foot: (w + dx) / 2 + R(s * 0.32) };
+        },
+
         machine(g, x, y, s, r, p = {}) {
             const P = Object.assign({ wall: '#8a8a7e', roof: '#5a5a50' }, p);
             const w = R(s * 0.95), hw = R(s * 0.42), dx = R(s * 0.26), dy = R(s * 0.17);
@@ -1134,6 +1184,11 @@
             const on = Math.sin(S.t * 3.2) > 0.2, [bx, by] = pc.meta.beacon;
             box(g, x + bx - 1, y + by - 1, 3, 3, on ? '#ff5a4a' : '#7a2a24');
             if (on) SK.draw.glow(g, x + bx, y + by, 9, '#ff5a4a', 0.5);
+        },
+        hideout: (g, x, y, s, S, pc) => {
+            const on = Math.sin(S.t * 3.6) > 0.1, [bx, by] = pc.meta.beacon;
+            box(g, x + bx - 1, y + by - 1, 3, 2, on ? '#ff3a3a' : '#6a1a1a');
+            if (on) SK.draw.glow(g, x + bx, y + by, 8, '#ff3a3a', 0.5);
         },
         machine: (g, x, y, s, S, pc) => {
             const [cx, cy] = pc.meta.coil;

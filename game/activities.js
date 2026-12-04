@@ -25,7 +25,8 @@ const ACT_AREAS = {
     marsh: { fishing: 4, rescue: 4, quiz: 2, silhouette: 2, training: 1, crossroads: 2 },
     snow: { forage: 3, rescue: 3, fishing: 3, training: 3, dig: 1, silhouette: 2, crossroads: 2 },
     night: { silhouette: 4, quiz: 3, forage: 2, rescue: 2, training: 1, crossroads: 2 },
-    cave: { dig: 5, training: 3, rescue: 2, quiz: 2, silhouette: 2, crossroads: 2 }
+    cave: { dig: 5, training: 3, rescue: 2, quiz: 2, silhouette: 2, crossroads: 2 },
+    hollow: { rescue: 4, silhouette: 4, training: 3, quiz: 2, forage: 1, crossroads: 2 }
 };
 
 const capWord = t => t.charAt(0).toUpperCase() + t.slice(1);
@@ -171,7 +172,7 @@ function quizQuestions() {
             const sp = M.species(pickOne(ids));
             const e = pickOne(sp.evo.filter(x => M.species(x.to)));
             const ans = M.species(e.to).name;
-            const how = e.trigger === 'level-up' && e.level ? `at level ${e.level}` : e.trigger === 'use-item' ? `with a ${GD.ITEMS[e.item] ? GD.ITEMS[e.item].name : String(e.item).replace(/-/g, ' ')}` : e.trigger === 'trade' ? 'when it is traded' : 'as it grows';
+            const how = e.trigger === 'level-up' && e.level ? `at level ${e.level}` : e.trigger === 'use-item' ? `with a ${GD.ITEMS[e.item] ? GD.ITEMS[e.item].name : String(e.item).replace(/-/g, ' ')}` : e.trigger === 'trade' ? 'when it is traded' : e.happiness ? `when it levels up${e.time ? ' at ' + e.time : ''} with high friendship` : 'as it grows';
             return { q: `What does ${sp.name} evolve into?`, ans, wrong: decoyNames(ans, 4).filter(n => n !== sp.name).slice(0, 3), why: `${sp.name} evolves into ${ans} ${how}.` };
         }
     };
@@ -276,11 +277,12 @@ const TROUBLES = {
     mud: { text: '{mon} is sinking into thick, sticky mud!', hint: 'Vines to pull, wings to lift, or water to loosen the mud would help.', types: ['grass', 'flying', 'water', 'ground'], fix: '{helper} hauls {mon} out of the mud with a big squelch!' },
     ice: { text: '{mon} is frozen stuck to the ice!', hint: 'Something warm, or a strong blow to crack the ice, should work.', types: ['fire', 'fighting', 'rock', 'steel'], fix: '{helper} cracks the ice and frees {mon}.' },
     dark: { text: '{mon} is lost in the dark and too frightened to move.', hint: 'A light in the dark, or a calm and gentle mind, would reach it.', types: ['fire', 'electric', 'psychic', 'ghost', 'fairy'], fix: '{helper} lights the way, and {mon} creeps out, trembling.' },
-    net: { text: '{mon} is tangled in a Team Eclipse capture net!', hint: 'Sharp claws, sharp leaves or strong hands could tear the net.', types: ['bug', 'normal', 'fighting', 'grass', 'steel'], fix: '{helper} tears the net apart!' }
+    net: { text: '{mon} is tangled in a Team Eclipse capture net!', hint: 'Sharp claws, sharp leaves or strong hands could tear the net.', types: ['bug', 'normal', 'fighting', 'grass', 'steel'], fix: '{helper} tears the net apart!' },
+    collar: { text: '{mon} is wearing a Team Rocket collar that sparks whenever it tries to run!', hint: 'Something that shrugs off electricity, or strong, careful hands, could pry it open.', types: ['ground', 'fighting', 'steel', 'electric'], fix: '{helper} pries the collar open and it clatters to the ground!' }
 };
 const AREA_TROUBLES = {
     meadow: ['thorns', 'tree', 'net'], forest: ['thorns', 'tree', 'stream', 'net'], coast: ['stream', 'rocks', 'net'],
-    canyon: ['rocks', 'net'], marsh: ['mud', 'stream', 'net'], snow: ['ice', 'rocks'], night: ['dark', 'tree', 'net'], cave: ['rocks', 'dark']
+    canyon: ['rocks', 'net'], marsh: ['mud', 'stream', 'net'], snow: ['ice', 'rocks'], night: ['dark', 'tree', 'net'], cave: ['rocks', 'dark'], hollow: ['collar', 'collar', 'dark', 'rocks']
 };
 
 async function actRescue(loc) {

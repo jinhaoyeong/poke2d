@@ -192,7 +192,7 @@
         mote: {
             init(p, S) {
                 p.x = rnd(0, S.VW); p.y = rnd(S.VH * 0.1, S.VH * 0.9); p.ph = Math.random() * TAU; p.depth = rnd(0.5, 1.2);
-                p.c = S.biomeId === 'cave' ? (Math.random() < 0.5 ? '#8ff0ff' : '#ffaaf6') : '#fff4b0';
+                p.c = S.biomeId === 'cave' ? (Math.random() < 0.5 ? '#8ff0ff' : '#ffaaf6') : S.biomeId === 'hollow' ? (Math.random() < 0.6 ? '#ff6a8a' : '#b48aff') : '#fff4b0';
             },
             update(p, S, dt) { p.x += Math.sin(S.t * 0.4 + p.ph) * 3 * dt; p.y += Math.cos(S.t * 0.3 + p.ph) * 3 * dt - 1 * dt; if (p.y < 0) p.y = S.VH; },
             draw(g, p, S) {

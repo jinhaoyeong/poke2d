@@ -90,6 +90,12 @@ window.Icons = (function () {
             '..klLkkppkklLk..', '..klLkkpPkklLk..', '..klLk.kk.klLk..', '..klLk....klLk..',
             '.klllLk..klllLk.', '.kkkkkk..kkkkkk.', '.kOOOOOOOOOOOOk.', '.kkkkkkkkkkkkkk.'
         ],
+        'a-hollow': [
+            '................', '..k..k....k..k..', '...kk.k..k.kk...', '....kk.kk.kk....',
+            '.....kkPPkk.....', '......kPPk......', '..kk..kPPk..kk..', '..krk.kPPk.krk..',
+            '..kkk.kPPk.kkk..', '......kPPk......', '.....kPPPPk.....', '....kPPkkPPk....',
+            '...kPPk..kPPk...', '.kkkkkkkkkkkkkk.', '.kppppppppppppk.', '.kkkkkkkkkkkkkk.'
+        ],
         lock: [
             '................', '.....kkkkkk.....', '....kSSSSSSk....', '....kSkkkkSk....',
             '....kSk..kSk....', '....kSk..kSk....', '..kkkkkkkkkkkk..', '..kyyyyyyyyyyk..',
