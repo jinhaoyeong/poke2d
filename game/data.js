@@ -642,7 +642,7 @@ window.GameData = (function () {
             ],
             boss: {
                 kind: 'trainer', who: 'GIOVANNI', money: 10000, iv: 26, smart: 0.92,
-                teams: [[[53, 44], [112, 45], [34, 45], [553, 46], [248, 48]], [[53, 44], [31, 45], [553, 45], [112, 46], [248, 48]], [[53, 44], [34, 45], [625, 45], [553, 46], [248, 48]]],
+                teams: [[[53, 42], [112, 43], [34, 43], [553, 44], [248, 46]], [[53, 42], [31, 43], [553, 43], [112, 44], [248, 46]], [[53, 42], [34, 43], [625, 43], [553, 44], [248, 46]]],
                 intro: [
                     ['GIOVANNI', 'So this is the child who has been taking my operation apart. Sable did not exaggerate.'],
                     ['GIOVANNI', 'Do you know why I came to this forgotten valley? Dark-type Pokemon fear nothing. With the Amplifier, every one of them would answer to me.'],

@@ -285,30 +285,34 @@
             px(x - 4, y - 1, 9, 1, P[0]);
             px(x, y - 1, 1, 2, P[3]);
         }
-        function mountain(x, y, h, P, cap) {
-            px(x - h - 1, y + 1, 2 * h + 3, 1, 'rgba(20,20,40,0.25)');
-            for (let i = 0; i <= h; i++) {
-                const yy = y - h + i, hw = Math.round(i * 0.9);
-                px(x - hw - 1, yy, 1, 1, P[0]); px(x + hw + 1, yy, 1, 1, P[0]);
-                for (let dx = -hw; dx <= hw; dx++) {
-                    let c = dx <= 0 ? P[1] : P[2];
-                    if (cap && i <= h * 0.36 + ((dx & 1) ? 1 : 0)) c = dx <= 0 ? '#ffffff' : '#d4e0ee';
-                    px(x + dx, yy, 1, 1, c);
-                }
-            }
-            px(x, y - h - 1, 1, 1, P[0]);
-            px(x - Math.round(h * 0.9) - 1, y + 1, 2 * Math.round(h * 0.9) + 3, 1, P[0]);
-            for (let i = 3; i < h; i += 2) px(x + Math.round(i * 0.25), y - h + i, 1, 1, P[0] + '80');
+        // rounded hills: snow-capped on Frostpeak, bare rock around the cavern
+        function hill(x, y, w, h, P, snow) {
+            const inside = (xx, yy) => yy <= y && ((xx + 0.5 - x) / w) ** 2 + ((yy + 0.5 - y - 0.5) / h) ** 2 <= 1;
+            px(x - w, y + 1, 2 * w + 1, 1, 'rgba(20,20,40,0.22)');
+            ellipse(x, y + 0.5, w, h, (xx, yy) => {
+                if (!inside(xx, yy)) return;
+                // a 1-pixel outline all the way round, whatever the hill's size
+                if (yy === y || !inside(xx - 1, yy) || !inside(xx + 1, yy) || !inside(xx, yy - 1)) { px(xx, yy, 1, 1, P[0]); return; }
+                const dx = (xx + 0.5 - x) / w, dy = (yy + 0.5 - y) / h;
+                const lit = -(dx * 0.65 + dy * 0.75);
+                let c = lit > 0.62 ? P[3] : lit < 0.12 ? P[2] : P[1];
+                if (snow && dy < -0.42 + ((xx & 1) ? 0.08 : 0) - Math.abs(dx) * 0.2) c = dx < 0.15 ? '#ffffff' : '#d4e0ee';
+                else if (!snow && (xx * 7 + yy * 13) % 17 === 0) c = P[2];
+                px(xx, yy, 1, 1, c);
+            });
         }
+        // a flat-topped butte with striped rock layers
         function mesa(x, y, w, h) {
-            const l = x - (w >> 1), top = y - h;
-            px(l - 1, y + 1, w + 3, 1, 'rgba(60,20,10,0.25)');
-            px(l - 1, top - 1, w + 2, h + 2, '#5a2e1e');
-            px(l, top, w, 2, '#f8d6a4');
-            px(l, top + 2, w, h - 2, '#cf8050');
-            for (let yy = top + 4; yy < y - 1; yy += 3) px(l, yy, w, 1, '#b8673e');
-            px(l + w - 2, top + 2, 2, h - 2, '#a95a36');
-            px(l, y - 1, w, 1, '#8f4a2c');
+            const top = y - h, half = i => Math.round(w / 2 - 2 + (i / Math.max(1, h - 1)) * 2);
+            px(x - half(h - 1) - 1, y + 1, 2 * half(h - 1) + 3, 1, 'rgba(60,20,10,0.25)');
+            px(x - half(0), top - 1, 2 * half(0) + 1, 1, '#5a2e1e');
+            for (let i = 0; i < h; i++) {
+                const yy = top + i, hw = half(i);
+                px(x - hw - 1, yy, 2 * hw + 3, 1, '#5a2e1e');
+                px(x - hw, yy, 2 * hw + 1, 1, i === 0 ? '#f8d6a4' : i === 1 ? '#eab07a' : i % 3 === 0 ? '#b8673e' : '#cf8050');
+                if (i > 1) px(x + hw - 1, yy, 2, 1, '#a95a36');
+            }
+            px(x - half(h - 1), y, 2 * half(h - 1) + 1, 1, '#5a2e1e');
         }
         function cactus(x, y) {
             shadow(x, y, 5);
@@ -341,10 +345,6 @@
             px(x - 1, y - 10, 7, 1, '#4fae4a'); px(x - 4, y - 7, 1, 1, '#2f8a3a'); px(x + 8, y - 7, 1, 1, '#2f8a3a');
             px(x + 1, y - 8, 1, 1, '#6a4a2a'); px(x + 3, y - 8, 1, 1, '#6a4a2a');
         }
-        function crystal(x, y, c, cd) {
-            px(x - 2, y - 5, 4, 6, '#2a2036'); px(x - 1, y - 6, 2, 1, '#2a2036');
-            px(x - 1, y - 5, 1, 5, c); px(x, y - 5, 1, 5, cd); px(x - 1, y - 5, 1, 1, '#ffffff');
-        }
         function icePatch(x, y) {
             ellipse(x, y, 6, 2.5, (xx, yy, v) => px(xx, yy, 1, 1, v > 0.8 ? '#9cc6e2' : v < 0.25 ? '#ffffff' : '#c6e6f8'));
         }
@@ -365,8 +365,8 @@
         const PINES = { snow: ['#1c3434', '#2a4a46', '#3f6a5e', '#4a3020'], forest: ['#0f2e16', '#1f5226', '#2f7234', '#4a3020'] };
 
         // big shapes first so the small ones settle around them
-        scatter('snow', 9, 11, (x, y) => mountain(x, y, 10 + Math.floor(r() * 6), ['#4a5a78', '#b4c4da', '#8396b4'], true));
-        scatter('cave', 9, 11, (x, y) => mountain(x, y, 9 + Math.floor(r() * 6), ['#2a2036', '#8a7e9a', '#5e5470'], false));
+        scatter('snow', 9, 11, (x, y) => hill(x, y, 6 + Math.floor(r() * 3), 9 + Math.floor(r() * 3), ['#3e4c68', '#7e92b0', '#5e7294', '#a4b6d0'], true));
+        scatter('cave', 8, 11, (x, y) => hill(x, y, 5 + Math.floor(r() * 3), 7 + Math.floor(r() * 2), ['#2a2036', '#8a7e9a', '#5e5470', '#aa9eb8'], false));
         scatter('canyon', 6, 12, (x, y) => mesa(x, y, 9 + Math.floor(r() * 8), 6 + Math.floor(r() * 4)));
         scatter('marsh', 5, 10, puddle);
         scatter('snow', 4, 9, icePatch);
@@ -385,8 +385,7 @@
         scatter('snow', 22, 4, (x, y) => pine(x, y, PINES.snow, true));
         scatter('night', 46, 3, (x, y) => tree(x, y, TREE.night));
         scatter('night', 10, 3, mushroom);
-        scatter('cave', 16, 3, (x, y) => (r() < 0.5 ? crystal(x, y, '#8ff0ff', '#3ab8d8') : crystal(x, y, '#ffb0f8', '#c25ab8')));
-        scatter('cave', 10, 4, (x, y) => rock(x, y, ['#2a2036', '#aa9eb8', '#6c627a']));
+        scatter('cave', 16, 4, (x, y) => rock(x, y, ['#2a2036', '#aa9eb8', '#6c627a']));
         scatter('hollow', 34, 3, (x, y) => (r() < 0.6 ? deadTree(x, y) : tree(x, y, ['#140a1c', '#24142e', '#33203f', '#4a3058', '#2a1a20'])));
         scatter('hollow', 8, 4, (x, y) => rock(x, y, ['#1e1626', '#6a5a7a', '#3e3250']));
         scatter('hollow', 8, 3, mushroom);
@@ -430,24 +429,82 @@
             px(l + (w >> 1) - 1, top + h - 3, 2, 3, '#6a4a30');
             if (windows && w >= 8) { px(l + 1, top + 1, 2, 2, '#7ac8f0'); px(l + w - 3, top + 1, 2, 2, '#7ac8f0'); }
         }
-        // Oak's Lab: a long lab with a red roof and a dish, two houses and a fence
+        // a hip roof: each row a little wider, overhanging the walls by a pixel
+        function roof(l, w, top, rh, P) {
+            for (let i = 0; i < rh; i++) {
+                const yy = top - rh + i, inset = rh - 1 - i, x0 = l - 1 + inset, x1 = l + w - inset;
+                px(x0 - 1, yy, x1 - x0 + 3, 1, INK);
+                px(x0, yy, x1 - x0 + 1, 1, i === 0 ? P.roofHi : i === rh - 1 ? P.roofDk : P.roof);
+            }
+            px(l + rh - 2, top - rh - 1, w + 4 - 2 * rh, 1, INK);
+        }
+        function walls(l, w, top, wh, P) {
+            px(l - 1, top, w + 2, wh + 1, INK);
+            px(l, top, w, wh, P.wall);
+            px(l, top, w, 1, P.wallDk);
+            px(l + w - 1, top + 1, 1, wh - 1, P.wallDk);
+        }
+        const win = (x, y, c = '#6ab8e8') => { px(x, y, 2, 2, c); px(x, y, 1, 1, c === '#6ab8e8' ? '#d8f4ff' : '#fff6c0'); };
+        // a little town house: coloured hip roof, two windows, a door (and maybe a chimney)
+        function townHouse(cx, by, w, P, chimney) {
+            const wh = 5, l = cx - (w >> 1), top = by - wh, rh = 4;
+            px(l, by + 1, w + 2, 1, 'rgba(20,30,20,0.25)');
+            roof(l, w, top, rh, P);
+            if (chimney) { px(l + w - 4, top - rh - 3, 3, 4, INK); px(l + w - 3, top - rh - 2, 1, 3, '#a8563e'); }
+            walls(l, w, top, wh, P);
+            win(l + 1, top + 2); win(l + w - 3, top + 2);
+            px(cx - 1, by - 3, 2, 3, '#8a5232');
+        }
+        // Oak's Lab: a long white lab with a slate roof, glass doors, a dish and a greenhouse,
+        // between two houses, with a picket fence and a little square in front
         ((x, y) => {
-            px(x - 18, y + 8, 37, 1, '#c8a070');
-            for (let i = -18; i <= 18; i += 3) px(x + i, y + 7, 1, 3, '#9a7448');
-            house(x - 11, y - 6, 22, 9, '#f4f0e6', '#d8452f', '#f07a5c');
-            px(x - 6, y - 4, 2, 2, '#7ac8f0'); px(x + 4, y - 4, 2, 2, '#7ac8f0');
-            px(x + 6, y - 13, 5, 1, '#d0d4de'); px(x + 7, y - 12, 3, 1, '#9aa0b0'); px(x + 8, y - 11, 1, 2, INK);
-            house(x + 15, y - 3, 9, 7, '#f4e8c8', '#3a6ac8', '#6a9ae8');
-            px(x + 21, y - 10, 2, 4, INK); px(x + 21, y - 9, 1, 3, '#9a5a40');   // chimney
-            house(x - 25, y - 1, 9, 7, '#f4e8c8', '#3a9a5a', '#6aca7a');
-            px(x - 1, y + 4, 2, 4, '#ead4a2');
+            px(x - 30, y + 16, 61, 1, '#c8a070');
+            for (let i = -30; i <= 30; i += 3) if (i < 0 || i > 5) px(x + i, y + 14, 1, 3, '#f4efe4');
+            for (const [a, b] of [[-30, 0], [6, 31]]) px(x + a, y + 15, b - a, 1, '#f4efe4');
+            ellipse(x + 2, y + 6, 11, 3, (xx, yy, v) => { if (v <= 1) px(xx, yy, 1, 1, v > 0.8 ? '#ad8858' : '#ead4a2'); });
+            px(x + 1, y + 4, 4, 16, '#ad8858'); px(x + 2, y + 4, 2, 16, '#ead4a2');
+            [-21, 22].forEach(dx => { px(x + dx - 1, y + 11, 2, 2, '#ead4a2'); px(x + Math.min(dx, 2), y + 12, Math.abs(dx - 2), 1, '#ead4a2'); });
+            [[-9, 6], [13, 6]].forEach(([dx, dy]) => { px(x + dx - 2, y + dy, 5, 2, '#4f9a3c'); px(x + dx - 1, y + dy, 1, 1, '#ff7aa0'); px(x + dx + 1, y + dy + 1, 1, 1, '#ffe066'); });
+
+            const cx = x + 2, by = y + 4, w = 20, wh = 6, l = cx - (w >> 1), top = by - wh;
+            const P = { wall: '#f6f4ee', wallDk: '#cfd4dc', roof: '#5b7391', roofHi: '#8aa2c0', roofDk: '#3f546e' };
+            px(l - 7, by + 1, w + 9, 1, 'rgba(20,30,20,0.25)');
+            // greenhouse
+            const gl = l - 7;
+            px(gl - 1, by - 5, 8, 6, INK);
+            px(gl, by - 4, 7, 4, '#bfeee8'); px(gl, by - 4, 7, 1, '#eafffb');
+            [1, 3, 5].forEach(d => px(gl + d, by - 3, 1, 3, '#ffffff'));
+            px(gl + 2, by - 1, 1, 1, '#4f9a3c'); px(gl + 4, by - 1, 1, 1, '#ff7aa0');
+            roof(l, w, top, 3, P);
+            walls(l, w, top, wh, P);
+            [1, 4, 14, 17].forEach(d => win(l + d, top + 2));
+            px(cx - 3, top + 1, 6, 1, '#2f4f8f'); px(cx - 2, top + 1, 4, 1, '#e8f0ff');   // the LAB sign
+            px(cx - 2, by - 3, 4, 3, '#9fd8f4'); px(cx, by - 3, 1, 3, '#5a6a80');            // glass doors
+            px(cx + 6, top - 6, 1, 3, INK); px(cx + 4, top - 7, 5, 1, INK); px(cx + 5, top - 7, 3, 1, '#e0e4ee');  // dish
+            townHouse(x - 21, y + 11, 10, { wall: '#f4e8c8', wallDk: '#d6c6a0', roof: '#3a9a5a', roofHi: '#6aca7a', roofDk: '#27723f' });
+            townHouse(x + 22, y + 11, 10, { wall: '#f4e8c8', wallDk: '#d6c6a0', roof: '#3a6ac8', roofHi: '#6a9ae8', roofDk: '#284e9a' }, true);
         })(L.meadow.x, L.meadow.y);
-        // Ranger Station: a log cabin with a green roof and a flagpole
+        // Ranger Station: a wooden lookout tower and a log cabin with a lit window
         ((x, y) => {
-            house(x - 8, y - 6, 16, 7, '#a06e3c', '#3f8a3a', '#62ae4e', false);
-            for (let yy = y - 5; yy < y + 1; yy += 2) px(x - 8, yy, 16, 1, '#7a4e2a');
-            px(x - 1, y - 2, 2, 3, '#4a3020'); px(x - 6, y - 4, 2, 2, '#f4d070'); px(x + 4, y - 4, 2, 2, '#f4d070');
-            px(x + 11, y - 15, 1, 16, INK); px(x + 10, y + 1, 3, 1, INK);
+            ellipse(x - 1, y + 4, 15, 3.5, (xx, yy, v) => { if (v <= 1) px(xx, yy, 1, 1, v > 0.75 ? '#3f7a34' : '#8a7a48'); });
+            const P = { wall: '#a06e3c', wallDk: '#7a4e2a', roof: '#3f8a3a', roofHi: '#62ae4e', roofDk: '#2a6a2c' };
+            // lookout tower
+            const tx = x - 8, tb = y + 3;
+            [[-3, 0], [3, 0]].forEach(([dx]) => { px(tx + dx - 1, tb - 8, 3, 9, INK); px(tx + dx, tb - 8, 1, 8, '#8a5a34'); });
+            for (let i = 0; i < 5; i++) { px(tx - 2 + i, tb - 2 - i, 1, 1, '#6a4428'); px(tx + 2 - i, tb - 2 - i, 1, 1, '#6a4428'); }
+            px(tx - 4, tb - 12, 9, 5, INK); px(tx - 3, tb - 11, 7, 3, '#a8744a'); px(tx - 2, tb - 11, 5, 1, '#bfe8ff');
+            px(tx - 4, tb - 8, 9, 1, '#6a4428');
+            roof(tx - 3, 7, tb - 11, 2, P);
+            px(tx, tb - 18, 1, 5, INK);                       // flag pole (the flag waves in the render loop)
+            // log cabin
+            const cx = x + 7, by = y + 4, w = 11, wh = 5, l = cx - (w >> 1), top = by - wh;
+            px(l, by + 1, w + 2, 1, 'rgba(20,30,20,0.25)');
+            roof(l, w, top, 3, P);
+            px(l + 1, top - 6, 3, 4, INK); px(l + 2, top - 5, 1, 3, '#8e8a86');
+            walls(l, w, top, wh, P);
+            for (let yy = top + 2; yy < by; yy += 2) px(l, yy, w - 1, 1, '#8a5a30');
+            win(l + 1, top + 2, '#f4d070'); win(l + w - 3, top + 2, '#f4d070');
+            px(cx - 1, by - 3, 2, 3, '#4a3020');
         })(L.forest.x, L.forest.y);
         // Azure Lighthouse: a striped tower on the rocks
         ((x, y) => {
@@ -469,7 +526,6 @@
             });
             px(x - 8, y - 16, 12, 3, INK); px(x - 7, y - 15, 10, 1, '#efe2bf');
             px(x + 4, y - 1, 6, 3, INK); px(x + 5, y, 4, 1, '#efe2bf');
-            px(x - 2, y - 7, 2, 4, '#2a2036'); px(x - 2, y - 6, 1, 2, '#c98aff'); px(x - 1, y - 6, 1, 2, '#8a4ad0');
         })(L.canyon.x, L.canyon.y);
         // Storm Tower: a dark mast under its own rain cloud
         ((x, y) => {
@@ -488,7 +544,7 @@
                 px(xx, yy, 1, 1, v > 0.92 ? '#5a7a9a' : v < 0.35 ? '#e6f6ff' : '#a6d6f2');
             });
             px(x - 6, y - 2, 4, 1, '#ffffff'); px(x - 4, y - 3, 2, 1, '#ffffff');
-            [[1, -1], [2, 0], [3, 0], [4, 1], [2, 1], [1, 2]].forEach(([dx, dy]) => px(x + dx, y + dy, 1, 1, '#a060f0'));
+            [[1, -1], [2, 0], [3, 0], [4, 1], [2, 1], [1, 2]].forEach(([dx, dy]) => px(x + dx, y + dy, 1, 1, '#6a8eb0'));
         })(L.snow.x, L.snow.y);
         // Moonstone Circle: standing stones around a glowing stone
         ((x, y) => {
@@ -500,12 +556,13 @@
             }
             px(x - 2, y - 3, 4, 4, INK); px(x - 1, y - 2, 2, 2, '#e8e0ff');
         })(L.night.x, L.night.y);
-        // Prism Core: a cave mouth with a great crystal above it
+        // Prism Core: a mine entrance dug into a rocky hill
         ((x, y) => {
-            mountain(x, y + 5, 15, ['#2a2036', '#9a8eaa', '#5e5470'], false);
-            px(x - 5, y - 3, 11, 9, INK); px(x - 4, y - 4, 9, 1, INK); px(x - 4, y - 2, 9, 8, '#140e1c');
-            crystal(x, y - 12, '#ffb0f8', '#c25ab8');
-            crystal(x - 4, y - 8, '#8ff0ff', '#3ab8d8');
+            hill(x, y + 5, 14, 12, ['#241c30', '#665a7c', '#4a405e', '#8a7e9e'], false);
+            ellipse(x, y + 2, 5, 6, (xx, yy, v) => { if (yy <= y + 5 && v <= 1.15) px(xx, yy, 1, 1, v > 0.95 ? INK : '#140e1c'); });
+            px(x - 6, y - 4, 1, 10, '#7a5a3a'); px(x + 5, y - 4, 1, 10, '#7a5a3a'); px(x - 6, y - 5, 12, 1, '#9a7448');
+            for (let i = 0; i < 4; i++) px(x - 2, y + 6 + i * 2, 5, 1, '#6a4a30');
+            px(x - 2, y + 5, 1, 9, '#a8a0b4'); px(x + 2, y + 5, 1, 9, '#a8a0b4');
         })(L.cave.x, L.cave.y);
 
         // Rocket Hideout: a dark bunker with a red stripe, a radio mast and a wire fence
@@ -648,11 +705,12 @@
         if (opened('meadow')) {
             for (let i = 0; i < 3; i++) {
                 const p = (t * 0.45 + i / 3) % 1;
-                px(L.meadow.x + 21 + Math.round(Math.sin(p * 6) * 1.5), L.meadow.y - 12 - Math.round(p * 11), 2, 2, `rgba(245,245,245,${(0.85 * (1 - p)).toFixed(2)})`);
+                px(L.meadow.x + 24 + Math.round(Math.sin(p * 6) * 1.5), L.meadow.y - 3 - Math.round(p * 10), 2, 2, `rgba(245,245,245,${(0.85 * (1 - p)).toFixed(2)})`);
             }
+            if (Math.sin(t * 4) > 0.2) px(L.meadow.x + 8, L.meadow.y - 10, 1, 1, '#ff4a3a');
         }
         if (opened('forest')) {
-            const fx = L.forest.x + 12, fy = L.forest.y - 15;
+            const fx = L.forest.x - 7, fy = L.forest.y - 15;
             if (Math.floor(t * 3) % 2) { px(fx, fy, 6, 4, '#e0352b'); px(fx, fy, 6, 1, '#ff7a6a'); }
             else { px(fx, fy, 5, 4, '#e0352b'); px(fx + 5, fy + 1, 1, 3, '#e0352b'); px(fx, fy, 5, 1, '#ff7a6a'); }
         }
@@ -666,7 +724,6 @@
                 }
             }
         }
-        if (opened('canyon') && Math.sin(t * 2.5) > 0.75) { px(L.canyon.x - 2, L.canyon.y - 9, 1, 1, '#ffffff'); px(L.canyon.x - 3, L.canyon.y - 8, 3, 1, 'rgba(255,255,255,0.6)'); }
         if (opened('marsh')) {
             for (let i = 0; i < 12; i++) {
                 const rx = L.marsh.x - 11 + i * 2, ry = L.marsh.y - 27 + ((t * 26 + i * 7) % 18);
@@ -692,10 +749,6 @@
                 px(x, y, 1, 1, `rgba(240,255,170,${a.toFixed(2)})`);
             }
             px(L.night.x - 3, L.night.y - 4, 6, 6, `rgba(232,224,255,${(0.25 + Math.sin(t * 1.5) * 0.2).toFixed(2)})`);
-        }
-        if (opened('cave')) {
-            const a = 0.3 + Math.sin(t * 3) * 0.22;
-            px(L.cave.x - 3, L.cave.y - 20, 6, 9, `rgba(255,190,250,${a.toFixed(2)})`);
         }
         if (opened('hollow')) {
             if (Math.sin(t * 4) > 0) { px(L.hollow.x + 7, L.hollow.y - 19, 3, 3, 'rgba(255,60,60,0.35)'); px(L.hollow.x + 8, L.hollow.y - 18, 1, 1, '#ff4a4a'); }

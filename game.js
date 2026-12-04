@@ -305,6 +305,8 @@ function continueGame() {
     titleStage = 'done';
     const ch = currentChapter();
     logStory('Tap GUIDE any time to see what to do next.');
+    const away = ch && ch.area !== gameState.location && gameState.unlocked.includes(ch.area);
+    logStory(`You are in ${areaName(gameState.location)}.${away ? ` Your story continues in ${areaName(ch.area)}: open the MAP to travel there.` : ''}`);
     logStory(ch ? `Welcome back, ${gameState.player.name}! Chapter ${gameState.story.chapter + 1}: ${fillText(ch.goal)}`
         : `Welcome back, Champion ${gameState.player.name}! The whole region is open.`);
     enterGame();
@@ -315,14 +317,22 @@ function newGameFromTitle() {
     openNewGame();
 }
 
-function enterGame() {
-    if (gameStarted) return;
-    gameStarted = true;
-    // the clock and where you were standing in each area carry over from the save
+// Put the scene where the save says you are: the right area, the same spot on its
+// road, and the same time of day. Used when continuing and when loading from the menu.
+function syncSceneToSave() {
+    if (!GD.AREAS[gameState.location]) gameState.location = 'meadow';
+    if (Scene.biome().id !== gameState.location) Scene.setBiome(gameState.location, false);
     if (SK.Journey) {
         SK.Journey.restore(gameState.journey);
         if (Scene._state) Scene._state.camX = SK.Journey.startX(gameState.location);
     }
+}
+
+function enterGame() {
+    if (gameStarted) return;
+    gameStarted = true;
+    // the clock and where you were standing in each area carry over from the save
+    syncSceneToSave();
     if (SK.DayCycle) {
         SK.DayCycle.h = typeof gameState.clock === 'number' ? gameState.clock : 8;
         SK.DayCycle.running = true;
@@ -830,6 +840,11 @@ window.onload = async function() {
     resolveTeamReady();
 };
 
+// Save whenever the game is put away (tab switched, app closed, phone locked)
+const saveOnLeave = () => { if (gameStarted && !battle && gameState.team.length) saveGame(true); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveOnLeave(); });
+window.addEventListener('pagehide', saveOnLeave);
+
 // Play time for the Trainer Card (only while the game is on screen)
 setInterval(() => {
     if (gameStarted && !document.hidden && gameState.team.length) gameState.stats.playSec = (gameState.stats.playSec || 0) + 5;
@@ -855,6 +870,7 @@ async function runAction(fn) {
         if (controls) controls.classList.remove('busy');
         updateUI();
         if (battle) renderBattleMenu('main');
+        else if (gameStarted) saveGame(true);
     }
 }
 
@@ -881,6 +897,7 @@ function healAll() {
 // UI
 // =====================================================================
 function updateUI() {
+    if (gameStarted && !battle && !Scene.isBusy() && GD.AREAS[gameState.location] && Scene.biome().id !== gameState.location) Scene.setBiome(gameState.location, false);
     const p = gameState.player;
     elements.playerName.textContent = p.name;
     elements.playerLevel.textContent = p.level;
@@ -1716,9 +1733,12 @@ function travelTo(id) {
     SK.RegionMap.close();
     closeAllModals();
     runAction(async () => {
-        await Scene.travel(id);
-        gameState.location = id;
+        try { await Scene.travel(id); } finally {
+            gameState.location = id;
+            if (Scene.biome().id !== id) Scene.setBiome(id, false);
+        }
         if (!gameState.stats.areas.includes(id)) gameState.stats.areas.push(id);
+        saveGame(true);
         logStory(`You arrived at ${areaName(id)}. (${Scene.biome().weather})`);
         const info = W.AREA_INFO[id];
         if (info) logStory(info.lore);
@@ -1825,6 +1845,7 @@ async function startWildBattle(opts = {}) {
     if (opts.levelBonus) enc.level = clampN(enc.level + opts.levelBonus, 2, 100);
     logStory(opts.intro || 'Something is moving in the grass...');
     const mon = M.create(enc.id, enc.level, { shiny: enc.shiny });
+    mon.wildRarity = enc.rarity;
     makeBattle('wild', [mon]);
     const appeared = await Scene.startEncounter(Scene.preload(mon.sprites.front).then(() => mon));
     if (!appeared) { battle = null; gameState.currentWildPokemon = null; return; }
@@ -2047,7 +2068,21 @@ function catchPokemon() {
     if (!battle) return;
     if (!battle.engine.canCatch) { toast("You can't catch this Pokemon!"); return; }
     const owned = Object.entries(GD.ITEMS).filter(([k, it]) => it.ball && gameState.inventory[k] > 0);
-    if (!owned.length) { toast("You don't have any Poke Balls!"); return; }
+    if (!owned.length) {
+        // never stuck: out of Balls and too broke to buy one, the Professor sends a few
+        const st = gameState.stats;
+        if (gameState.player.money < GD.ITEMS.pokeballs.price && (st.ballAid == null || st.battles - st.ballAid >= 8)) {
+            st.ballAid = st.battles;
+            gameState.inventory.pokeballs += 5;
+            toast('Your Pokegear buzzes. Professor Oak sent you 5 Poke Balls!');
+            logStory('Prof. Oak: "Out of Poke Balls and money? Take these. Weaken a Pokemon first so none go to waste!"');
+            updateUI();
+            renderBattleMenu('main');
+            return;
+        }
+        toast(gameState.player.money >= GD.ITEMS.pokeballs.price ? "You don't have any Poke Balls! Buy some at the POKE MART." : "You don't have any Poke Balls!");
+        return;
+    }
     if (owned.length > 1) { renderBattleMenu('balls'); return; }
     throwBall(owned[0][0]);
 }
@@ -2240,6 +2275,7 @@ async function finishBattle(outcome) {
         gameState.stats.caught++;
         as.caught++;
         foe.owned = true;
+        delete foe.wildRarity;
         if (foe.status === 'tox') foe.status = 'psn';
         markCaught(foe.id);
         if (foe.shiny) { gameState.stats.shinyCaught = (gameState.stats.shinyCaught || 0) + 1; toast(`You caught a shiny ${foe.name}!`); }
@@ -2873,7 +2909,10 @@ function loadGame(initial) {
     if (!gameState.stats.areas.includes(gameState.location)) gameState.stats.areas.push(gameState.location);
     if (!gameState.team.length) return false;
     // Restore the saved area (only once the scene is running)
-    if (initial !== true && Scene.biome().name && Scene.biome().id !== gameState.location) Scene.setBiome(gameState.location);
+    if (initial !== true && Scene.biome().name) {
+        syncSceneToSave();
+        if (SK.DayCycle && typeof gameState.clock === 'number') SK.DayCycle.h = gameState.clock;
+    }
     updateUI();
     if (initial !== true) toast("Game Loaded!");
     return true;

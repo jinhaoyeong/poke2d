@@ -808,7 +808,12 @@
     window.Scene = {
         init(opts) {
             if (opts && opts.getState) getState = opts.getState;
-            if (opts && opts.biome) S.biomeId = opts.biome;
+            if (opts && opts.biome) {
+                // the scene may already have been drawn (a layout change can size it before
+                // the save is read): rebuild it for the saved area, don't just rename it
+                if (S.L && (!S.biome || S.biome.id !== opts.biome)) setBiome(opts.biome, { keepAmbient: false });
+                else S.biomeId = opts.biome;
+            }
         },
         start() {
             resize();
@@ -820,7 +825,8 @@
         },
         resize: queueResize,
         isBusy: () => S.busy > 0,
-        biome: () => ({ id: S.biomeId, name: S.biome ? S.biome.def.name : '', weather: S.biome ? S.biome.def.weather : '' }),
+        // the area actually on screen (the built layer), so callers can tell if it's stale
+        biome: () => ({ id: S.biome ? S.biome.id : S.biomeId, name: S.biome ? S.biome.def.name : '', weather: S.biome ? S.biome.def.weather : '' }),
         setBiome(id, banner = true) { setBiome(id, { banner }); },
         randomBiome() {
             const ids = SK.BIOME_ORDER.filter(id => id !== S.biomeId);

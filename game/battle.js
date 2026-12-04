@@ -37,6 +37,7 @@ window.BattleEngine = (function () {
     const NO_METRONOME = ['metronome', 'struggle', 'mimic', 'mirror-move', 'transform', 'helping-hand', 'protect', 'counter', 'mirror-coat', 'bide', 'focus-energy'];
     const CATCH_FAIL = ['Oh no! The Pokemon broke free!', 'Aww! It appeared to be caught!', 'Aargh! Almost had it!', 'Gah! It was so close, too!'];
     const CATCH_SCALE = 0.55; // global catch difficulty (1 = main-series odds)
+    const CATCH_FLOOR = { c: 140, u: 90, r: 45 }; // lowest catch rate by how common it is in the area
 
     const vol = () => ({
         stages: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0, accuracy: 0, evasion: 0 },
@@ -238,7 +239,10 @@ window.BattleEngine = (function () {
         // Gen 7 capture: modified catch rate, then four shake checks
         catchResult(ballMult) {
             const F = this.mon('f');
-            const rate = M.species(F.id).rate;
+            // How common it is here sets a floor: a Pokemon that is everywhere in an area
+            // is never as hard to catch as a rare one, even if its species is tough
+            // (Murkrow or Skuntank as a Shadow Hollow regular).
+            const rate = Math.max(M.species(F.id).rate, CATCH_FLOOR[F.wildRarity] || 0);
             const statusMul = (F.status === 'slp' || F.status === 'frz') ? 2 : F.status ? 1.5 : 1;
             // Harder than the main games: every catch is scaled down, more so for
             // higher-level Pokemon. Weaken it, put it to sleep, and use better Balls.
