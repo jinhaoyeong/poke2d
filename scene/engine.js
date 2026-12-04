@@ -17,10 +17,6 @@
     const tg = tmp.getContext('2d');
     const dark = document.createElement('canvas');
     const dg = dark.getContext('2d');
-    // walking off the top or bottom of a street: the street you left (old) slides away while
-    // the next one (now) slides in
-    const slideOld = document.createElement('canvas');
-    const slideNow = document.createElement('canvas');
     // night glows (litC), and a scratch canvas for whatever is drawn in front of them (near)
     const litC = document.createElement('canvas');
     const litG = litC.getContext('2d');
@@ -38,7 +34,7 @@
         // the path, pdy the same for the partner, who follows a moment later.
         moveDir: 0, moveDY: 0, facing: 1, roamDist: 0, pSide: 1, tShift: 0,
         walkVY: 0, dy: 0, pdy: 0, stride: 0,
-        // camY: how far the view has followed you down into the meadow in front of the path
+        // camY: how far the view has followed you down the meadow (and the streets below it)
         camY: 0, camSnap: true,
         // inside a building: the room, where you stand in it (ix, iy), the camera across it
         // (icam), where your partner is (ipx, ipy) and the footsteps it follows (trail)
@@ -196,7 +192,11 @@
     // follows once you walk near the bottom (or back up)
     function camTarget() {
         const B = S.B, y = B.footY + S.dy;
-        return clamp(clamp(S.camY, y - B.VH * 0.88, y - B.VH * 0.8), 0, B.EXT);
+        if (!(S.L && S.L.journey && S.L.journey.rows)) return clamp(clamp(S.camY, y - B.VH * 0.88, y - B.VH * 0.8), 0, B.EXT);
+        // on a route the world goes on below: once you're past the first meadow the view
+        // keeps you nearer the middle, so you can see where you're walking
+        const k = ease.inOutQuad(clamp((S.dy - B.EXT * 0.4) / (B.VH * 0.7), 0, 1));
+        return Math.max(0, clamp(S.camY, y - B.VH * lerp(0.88, 0.68, k), y - B.VH * lerp(0.8, 0.52, k)));
     }
 
     // Advance a walk cycle by the distance travelled (art pixels)
@@ -383,7 +383,7 @@
         B.farY = Math.round(H + B.GH * (def.farGy || (id === 'coast' ? 0.44 : 0.3)));
         B.nearY = VH + Math.round(VH * 0.03);
         S.B = B;
-        if (SK.Journey && S.L && S.biomeId !== id) SK.Journey.pos[S.biomeId] = Math.round(S.camX);
+        if (SK.Journey && S.L && S.biomeId !== id) SK.Journey.remember(S);
         S.biomeId = id;
         S.L = def.build(B);
         S.L.props = (S.L.props || []).sort((a, b) => a.gy - b.gy);
@@ -451,7 +451,15 @@
         S.VW = Math.ceil(devW / S.PIX);
         art.width = S.VW; art.height = S.VH;
         world.width = S.VW; world.height = S.VH;
+        const old = S.L && S.B;
         setBiome(S.biomeId, { keepAmbient: false });
+        // the streets are measured in screen pixels, so keep you on the same one (the same
+        // distance down it) when the screen changes height
+        if (old && old.VH !== S.B.VH) {
+            const k = S.B.VH / old.VH;
+            S.dy *= k; S.pdy *= k; S.camY *= k;
+            if (S.outside) { S.outside.dy *= k; S.outside.pdy *= k; }
+        }
         if (S.room && SK.Interior) {
             // rooms are drawn to the screen height: rebuild, keeping your spot in it
             const fx = S.ix / S.room.w, fy = (S.iy - S.room.floorTop) / (S.room.h - S.room.floorTop);
@@ -504,7 +512,6 @@
     // ---------------------------------------------------------------- update
     function update(dt) {
         S.t += dt; S.dt = dt;
-        if (S.slide && ((S.slide.t += dt) >= S.slide.dur || S.mode !== 'explore')) S.slide = null;
         if (S.mode === 'inside' && S.room) stepInside(dt);
         else walkOutside(dt);
         if (SK.DayCycle) SK.DayCycle.tick(S, dt);
@@ -548,20 +555,9 @@
         if (!dirY && Math.abs(S.walkVY) < 0.3) S.walkVY = 0;
         const band = walkBand();
         const dy0 = S.dy;
-        // on a route you can walk on past the top of the path or the bottom of the meadow:
-        // you fade out over the last few steps and come out on the next street
-        const loop = free && !S.slide && !S.npcOn && !(S.busy > 0) && !!(S.L && S.L.journey);
-        const lo = band.top - (loop ? EXIT : 0), hi = band.bottom + (loop ? EXIT : 0);
-        S.dy = clamp(S.dy + S.walkVY * dt, Math.min(lo, S.dy), Math.max(hi, S.dy));
-        if (S.dy === dy0) S.walkVY = 0;   // at the edge of the path / meadow
-        const out = S.dy > band.bottom ? 1 : S.dy < band.top ? -1 : 0;
-        if (out && dirY !== out) {
-            // let go (or turned back) halfway out: step back onto the street
-            const edge = out > 0 ? band.bottom : band.top;
-            S.dy = Math.abs(S.dy - edge) < dt * 50 ? edge : S.dy - out * dt * 50;
-        }
-        const over = out > 0 ? S.dy - band.bottom : out < 0 ? band.top - S.dy : 0;
-        if (loop && out && over >= EXIT - 0.01) nextStreet(out);
+        // on a route the meadow runs on into the streets below, so there's no bottom edge
+        S.dy = clamp(S.dy + S.walkVY * dt, Math.min(band.top, S.dy), Math.max(band.bottom, S.dy));
+        if (S.dy === dy0) S.walkVY = 0;   // at the top of the path
         // the ground nearer the camera slides past faster; scroll so your feet stay planted
         // on whichever row you're walking along
         const pk = S.B ? S.B.pAt(S.B.footY + S.dy - S.B.H) : 1;
@@ -576,10 +572,6 @@
             S.pSide = toward(S.pSide, S.facing, mx / 45);
         }
         S.pdy += (S.dy - S.pdy) * Math.min(1, dt * 3.5);
-        // fading out as you walk off a street, and back in on the next one
-        const { trainer: T, partner: P } = S.actors;
-        const shown = S.mode === 'explore' ? clamp(Math.min(1 - Math.max(0, S.dy - band.bottom, band.top - S.dy) / EXIT, appear()), 0, 1) : 1;
-        if (shown < 1 || S.faded) { T.alpha = P.alpha = shown; S.faded = shown < 1; }
         // the view follows you down into the meadow and back up; battles use the usual view
         if (S.mode !== 'explore') { S.camY = 0; S.camSnap = true; }
         else if (S.B) {
@@ -587,37 +579,6 @@
             if (S.camSnap) { S.camY = want; S.camSnap = false; }
             else S.camY += (want - S.camY) * Math.min(1, dt * 7);
         }
-    }
-
-    // how far past the edge of a street you walk (fading out) before the next one comes in
-    const EXIT = 12;
-    // how much you've faded back in on arriving at a new street
-    function appear() {
-        if (!S.slide) return 1;
-        return clamp((S.slide.t / S.slide.dur - 0.35) / 0.5, 0, 1);
-    }
-    // Walk off the bottom of the meadow and you come out on the path of the next street down;
-    // walk up past the top of the path and you come out at the bottom of the next street up.
-    // The route is a loop, so going on and on in either direction brings you back around.
-    function nextStreet(dir) {
-        const Jn = S.L.journey, { trainer: T, partner: P } = S.actors;
-        // the street you're leaving, drawn once more without you on it
-        const th = T.hidden, ph = P.hidden;
-        T.hidden = P.hidden = true;
-        layout(); render();
-        T.hidden = th; P.hidden = ph;
-        if (slideOld.width !== S.VW || slideOld.height !== S.VH) { slideOld.width = S.VW; slideOld.height = S.VH; }
-        const og = slideOld.getContext('2d');
-        og.clearRect(0, 0, S.VW, S.VH);
-        og.drawImage(art, 0, 0);
-        // the next street is a couple of places along (every place comes round in turn)
-        const n = Jn.places.length, k = n < 2 ? 0 : n % 2 ? Math.min(2, n - 1) : 1;
-        S.camX += dir * k * Jn.PL;
-        const band = walkBand();
-        S.dy = S.pdy = dir > 0 ? band.top : band.bottom;
-        S.camSnap = true;
-        S.slide = { dir, t: 0, dur: 0.75 };
-        T.alpha = P.alpha = 0; S.faded = true;
     }
 
     // inside a building: walk the floor, sliding along walls and furniture
@@ -709,12 +670,24 @@
         const B = S.B, c = S.L.ground, GT = c.height;
         const step = 2;
         // only the rows on screen (the ground runs on below the bottom for walking down)
-        const y0 = Math.max(0, cy - B.H) & ~1, y1 = Math.min(GT, cy + S.VH - B.H + 2);
+        const top = cy - B.H, bottom = cy + S.VH - B.H;
+        const y0 = Math.max(0, top) & ~1, y1 = Math.min(GT, bottom + 2);
         for (let y = y0; y < y1; y += step) {
             const off = Math.round(S.camX * B.pAt(y + 1));
             let x = -wrap(off, B.LW);
             const h = Math.min(step, GT - y);
             for (; x < S.VW; x += B.LW) g.drawImage(c, 0, y, B.LW, h, x, B.H + y, B.LW, h);
+        }
+        // the streets further down, each one a strip of the same ground
+        const rw = S.L.journey && S.L.journey.rows;
+        if (!rw || !rw.tex || bottom <= GT) return;
+        for (let r = rw.of(Math.max(GT, top)); ; r++) {
+            const ys = rw.start(r), ye = ys + rw.RH;
+            if (ys >= bottom) break;
+            const a = Math.max(ys, top), e = Math.min(ye, bottom);
+            if (e <= a) continue;
+            let x = -wrap(Math.round(rw.camX(S, r) * rw.P), B.LW);
+            for (; x < S.VW; x += B.LW) g.drawImage(rw.tex, 0, a - ys, B.LW, e - a, x, B.H + a, B.LW, e - a);
         }
     }
 
@@ -805,6 +778,14 @@
         // depth-sorted props and characters
         const items = [];
         for (const pr of L.props) items.push({ y: S.B.H + pr.gy, pr });
+        // the meadow's bushes and trees go on down the streets below too
+        const rw = S.mode === 'explore' && L.journey && L.journey.rows;
+        if (rw && cy + S.VH - S.B.H > rw.GT - S.VH * 0.5) {
+            const last = rw.of(cy + S.VH * 1.4 - S.B.H);
+            for (let r = Math.max(1, rw.of(cy - S.B.H)); r <= last; r++) {
+                for (const pr of L.props) if (pr.gy >= rw.propFrom) items.push({ y: S.B.H + rw.base(r) + pr.gy, pr, row: r });
+            }
+        }
         if (def.depthItems) for (const d of def.depthItems(S, L)) items.push({ y: d.y, d });
         for (const k of activeKeys()) items.push({ y: S.actors[k].y + S.actors[k].oy, A: S.actors[k] });
         items.sort((a, b) => a.y - b.y);
@@ -814,7 +795,8 @@
         const lightK = SK.DayCycle ? SK.DayCycle.lightK(S) : 0;
         let lit = false;
         const drawItem = it => {
-            if (it.pr) SK.drawWrapped(g, it.pr.c, S.camX * it.pr.p, it.pr.y, VW);
+            if (it.row) SK.drawWrapped(g, it.pr.c, rw.camX(S, it.row) * rw.P, it.pr.y + rw.base(it.row), VW);
+            else if (it.pr) SK.drawWrapped(g, it.pr.c, S.camX * it.pr.p, it.pr.y, VW);
             else if (it.d) it.d.draw(g);
             else drawActor(it.A);
         };
@@ -908,19 +890,6 @@
 
     function present() {
         const VW = S.VW;
-        if (S.slide && S.mode === 'explore' && slideOld.width === VW && slideOld.height === S.VH) {
-            // the old street slides off one way while the new one slides in behind it
-            if (slideNow.width !== VW || slideNow.height !== S.VH) { slideNow.width = VW; slideNow.height = S.VH; }
-            const ng = slideNow.getContext('2d');
-            ng.clearRect(0, 0, VW, S.VH);
-            ng.drawImage(art, 0, 0);
-            const k = ease.inOutQuad(clamp(S.slide.t / S.slide.dur, 0, 1)), d = S.slide.dir;
-            g = artG;
-            g.fillStyle = '#08080c';
-            g.fillRect(0, 0, VW, S.VH);
-            g.drawImage(slideNow, 0, Math.round(d * (1 - k) * S.VH));
-            g.drawImage(slideOld, 0, Math.round(-d * k * S.VH));
-        }
         if (S.flash) {
             g.fillStyle = SK.rgba(S.flash.color, clamp(S.flash.a, 0, 1));
             g.fillRect(0, 0, VW, S.VH);

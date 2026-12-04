@@ -358,6 +358,8 @@
             }
         };
         if (o.decals) o.decals(info);
+        // the path's rows per column, so the streets further down can copy it
+        if (P) c.path = { top, bot };
         return { c, info };
     };
 

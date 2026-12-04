@@ -324,7 +324,13 @@ function syncSceneToSave() {
     if (Scene.biome().id !== gameState.location) Scene.setBiome(gameState.location, false);
     if (SK.Journey) {
         SK.Journey.restore(gameState.journey);
-        if (Scene._state) Scene._state.camX = SK.Journey.startX(gameState.location);
+        const S = Scene._state;
+        if (S) {
+            const camX = SK.Journey.startX(gameState.location), dy = SK.Journey.startY(gameState.location, S.B);
+            Object.assign(S, { camX, dy, pdy: dy, camSnap: true });
+            // loading while indoors: you'll step out at the saved spot
+            if (S.mode === 'inside' && S.outside) Object.assign(S.outside, { camX, dy, pdy: dy });
+        }
     }
 }
 

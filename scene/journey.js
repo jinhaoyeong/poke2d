@@ -321,9 +321,42 @@
     const FOCUS = 0.7;
     // where you can walk, relative to the usual line: from the top of the path (where the
     // walkways meet it) down to just above the bottom of the scene
-    J.band = B => ({ top: B.H + pathTop(B) + 3 - B.footY, bottom: B.VH + (B.EXT || 0) - 6 - B.footY });
+    // (with room below the screen, the meadow runs on into the streets further down, so
+    // there's no bottom)
+    J.band = B => ({ top: B.H + pathTop(B) + 3 - B.footY, bottom: B.EXT ? Infinity : B.VH - 6 - B.footY });
     // camera distance between place centres
     const placeLen = B => Math.round(B.VW * 1.7);
+
+    // Sit a building down in the ground: its walls darken where they meet the earth, and
+    // grass grows up against the footing (but not across the doorway).
+    function settle(g, ox, oy, f, meta, area, r) {
+        const { width, dx, dy } = f;
+        const left = R(ox - (width + dx) / 2), right = left + width;
+        const baseY = x => (x <= right ? oy : R(oy - (x - right) * dy / Math.max(1, dx)));
+        g.save();
+        g.globalCompositeOperation = 'source-atop';
+        for (let x = left - 2; x <= right + dx + 1; x++) {
+            const y = baseY(x);
+            g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x, y, 1, 1);
+            g.fillStyle = 'rgba(0,0,0,0.17)'; g.fillRect(x, y - 1, 1, 1);
+            g.fillStyle = 'rgba(0,0,0,0.07)'; g.fillRect(x, y - 2, 1, 1);
+        }
+        g.restore();
+        const P = GRASS[area];
+        if (!P) return;
+        const door = meta.door != null ? ox + meta.door : null, dw = (meta.doorW || 6) / 2 + 2;
+        const tuft = (x, y) => {
+            const h = 1 + Math.floor(r() * 3);
+            g.fillStyle = P[1]; g.fillRect(x, y - h + 1, 1, h);
+            g.fillStyle = P[2]; g.fillRect(x, y - h + 1, 1, 1);
+            if (r() < 0.6) { g.fillStyle = P[1]; g.fillRect(x + 1, y - Math.max(0, h - 2), 1, Math.max(1, h - 1)); }
+        };
+        for (let x = left - 2; x <= right + 1; x += 2 + Math.floor(r() * 3)) {
+            if (door != null && Math.abs(x - door) < dw) continue;
+            tuft(x, oy + 1);
+        }
+        for (let x = right + 2; x <= right + dx; x += 3 + Math.floor(r() * 3)) tuft(x, baseY(x) + 1);
+    }
 
     function buildPiece(B, L, area, it, i, pi) {
         const [kind, x, d, size, pal, extra] = it;
@@ -349,16 +382,20 @@
             if (foundation) {
                 const { width, dx, dy } = foundation;
                 const left = R(ox - (width + dx) / 2), right = left + width;
-                const spread = Math.max(2, R(s * 0.04));
-                poly(g, [[left - 1, oy + spread], [right + 1, oy + spread],
-                    [right + dx + spread, oy - dy + 1], [right + dx, oy - dy - 1],
-                    [left + dx, oy - dy - 1], [left - 1, oy]], shade);
+                const spread = Math.max(2, R(s * 0.06)), side = Math.max(3, R(s * 0.12));
+                // a tight dark line where the walls meet the ground, then the softer
+                // shadow the building casts back and to the right
+                poly(g, [[left - 1, oy + 1], [right + 1, oy + 1], [right + dx + 1, oy - dy + 1], [right + dx, oy - dy - 1], [left - 1, oy - 1]], shade);
+                poly(g, [[left - 2, oy + spread], [right + 2, oy + spread],
+                    [right + dx + side, oy - dy + 2], [right + dx + side - 1, oy - dy - 2],
+                    [left + dx, oy - dy - 1], [left - 2, oy]], shade);
             } else {
                 g.fillStyle = shade;
                 SK.ellipse(g, ox + 2, oy + 1, meta.foot + 2, Math.max(2, s * 0.045));
             }
             g.globalCompositeOperation = 'source-over';
         }
+        if (foundation) settle(g, ox, oy, foundation, meta, area, rng(2000 + pi * 41 + i * 13));
         // match the area's light (rainy marsh, shady forest...)
         const mood = MOOD[area];
         if (mood) {
@@ -368,7 +405,11 @@
             g.globalCompositeOperation = 'source-over';
         }
         const hz = HAZE[area];
+        // Lower streets are seen up close, so they use the piece without the distance haze.
+        let cNear = null;
         if (hz && d < 0.5) {
+            cNear = makeCanvas(W, H);
+            cNear.getContext('2d').drawImage(c, 0, 0);
             g.globalCompositeOperation = 'source-atop';
             g.fillStyle = SK.rgba(hz, (0.5 - d) * 0.3);
             g.fillRect(0, 0, W, H);
@@ -379,7 +420,7 @@
             : (LIGHTS[kind] || []).map(([dx, dy, r, col]) => ({ dx: dx * s, dy: dy * s, r: Math.max(5, r * s), color: col || (pal && pal.glow) || WARM }));
         const flat = ['pond', 'lake', 'rails', 'tidepool', 'pier', 'flowerbed'].includes(kind);
         return {
-            kind, c, ox, oy, x, gy, s, p: B.pAt(gy), lights, meta, extra: extra || {}, flat, top: STOPS[kind] ? topRow(c) : 0,
+            kind, c, cNear, ox, oy, x, gy, s, p: B.pAt(gy), lights, meta, extra: extra || {}, flat, top: STOPS[kind] ? topRow(c) : 0,
             anim: meta && BANIM[kind] ? BANIM[kind] : ANIMS[kind],
             foot: meta && meta.foot ? meta.foot : (flat ? s * 1.3 : s * 0.75),
             door: meta && meta.door != null && !(extra && extra.noPath) ? meta.door : null,
@@ -487,13 +528,11 @@
     }
 
     // signed camera distance from a place, taking the shortest way round the loop
-    const rel = (S, cam) => { const len = S.L.journey.len; return wrap(S.camX - cam + len / 2, len) - len / 2; };
-    // a piece's screen x; anchored pieces (the grass rows) line up at their anchor instead of
-    // at the place's centre, so a field reads as one patch while you walk through it
-    const screenX = (S, pl, pc) => {
-        const r = rel(S, pl.cam);
-        return pc.anchor != null ? S.VW * (FOCUS + pc.x) - pc.anchor - (r - pc.anchor) * pc.p : S.VW * (FOCUS + pc.x) - r * pc.p;
-    };
+    const relCam = (S, camX, cam) => { const len = S.L.journey.len; return wrap(camX - cam + len / 2, len) - len / 2; };
+    // a piece's screen x, given how far the camera is from its place (r) and how fast its
+    // ground scrolls (p); anchored pieces (the grass rows) line up at their anchor instead
+    // of at the place's centre, so a field reads as one patch while you walk through it
+    const sxAt = (S, pc, r, p) => (pc.anchor != null ? S.VW * (FOCUS + pc.x) - pc.anchor - (r - pc.anchor) * p : S.VW * (FOCUS + pc.x) - r * p);
     // in battle, drop pieces standing near the front or right behind the opponent, so a
     // lit house never reads as a box around the wild Pokemon
     const inBattleView = (S, pc, sx) => {
@@ -502,16 +541,91 @@
         return pc.flat || Math.abs(sx - S.VW * 0.71) > pc.foot + S.VH * 0.14;
     };
 
+    // ---------------------------------------------------------------- the streets below
+    // The meadow in front of the path doesn't end: walk on down and you come to another
+    // street, then another. Each one below is the near half of this street (houses, path,
+    // meadow) seen at the meadow's scale, with the places along it moved on a few, so every
+    // place comes round again as you go. Rows are counted from 0 (the street with the sky);
+    // `gy` is ground rows below the horizon of row 0.
+    function buildRows(B, L, Jn, area) {
+        const src = L.ground;
+        if (!B.EXT || !src || !src.path) return null;
+        const GT = src.height, GH = B.GH, pt = pathTop(B);
+        const top = Math.max(2, pt - R(B.VH * 0.17));
+        const RH = GT - top, n = Jn.places.length;
+        const rw = {
+            GT, top, RH, P: B.pAt(GT), propFrom: pt,
+            shift: n < 2 ? 0 : n % 2 ? Math.min(2, n - 1) : 1,
+            // where row r starts, and where its own copy of the street's rows is laid
+            start: r => (r <= 0 ? 0 : GT + (r - 1) * RH),
+            base: r => (r <= 0 ? 0 : GT + (r - 1) * RH - top),
+            of: gy => (gy < GT ? 0 : 1 + Math.floor((gy - GT) / RH)),
+            camX: (S, r) => S.camX + r * rw.shift * Jn.PL
+        };
+        // The ground: the meadow from below the screen, with this street's path laid across
+        // it at the same height. The lower half keeps the meadow's own rows (so the bushes
+        // and grass drawn there match); the band above borrows meadow rows too.
+        const c = makeCanvas(B.LW, RH), g = c.getContext('2d');
+        const lowH = GT - GH;
+        g.drawImage(src, 0, GH, B.LW, lowH, 0, GH - top, B.LW, lowH);
+        for (let y = GH - top; y > 0; y -= lowH) {
+            const h = Math.min(lowH, y);
+            g.drawImage(src, 0, GT - h, B.LW, h, 0, y - h, B.LW, h);
+        }
+        const { top: pT, bot: pB } = src.path;
+        let y0 = Infinity, y1 = 0;
+        for (let x = 0; x < B.LW; x++) { y0 = Math.min(y0, pT[x] - 1); y1 = Math.max(y1, pB[x]); }
+        y0 = Math.max(top, y0);
+        if (y1 >= y0) {
+            const from = src.getContext('2d').getImageData(0, y0, B.LW, y1 - y0 + 1);
+            const to = g.getImageData(0, y0 - top, B.LW, y1 - y0 + 1);
+            for (let x = 0; x < B.LW; x++) {
+                for (let y = Math.max(y0, pT[x] - 1); y <= pB[x]; y++) {
+                    const o = ((y - y0) * B.LW + x) * 4;
+                    for (let k = 0; k < 4; k++) to.data[o + k] = from.data[o + k];
+                }
+            }
+            g.putImageData(to, 0, y0 - top);
+        }
+        rw.tex = c;
+        // where each piece stands in a street below: things behind the path squeeze into the
+        // band above it, everything from the path down keeps its row. Water and the pier
+        // only belong to the shore of the first street.
+        const wh = (L.data && L.data.waterH) || 0;
+        const lo = wh ? wh + 2 : 3;
+        for (const pl of Jn.places) {
+            for (const pc of pl.pieces) {
+                pc.low = !(wh && pc.gy < wh + 6) && pc.kind !== 'pier';
+                pc.gyLow = pc.gy >= pt ? pc.gy : R(top + Math.max(0, pc.gy - lo) * (pt - top) / Math.max(1, pt - lo));
+            }
+        }
+        return rw;
+    }
+    // the row (street) you're standing in
+    const rowOf = S => { const rw = S.L.journey.rows; return rw ? rw.of(S.B.footY + S.dy - S.B.H) : 0; };
+
+    // fn(piece, screen x, ground y on screen, place, { r: row, gy, p: scroll speed, rel })
     function visible(S, fn) {
         const Jn = S.L && S.L.journey;
         if (!Jn) return;
-        for (const pl of Jn.places) {
-            const r = rel(S, pl.cam);
-            if (Math.abs(r) > Jn.PL * 1.6) continue;
-            for (const pc of pl.pieces) {
-                const sx = screenX(S, pl, pc);
-                if (sx < -pc.ox - 40 || sx > S.VW + pc.ox + 40 || !inBattleView(S, pc, sx)) continue;
-                fn(pc, sx, S.B.H + pc.gy, pl);
+        const B = S.B, rw = Jn.rows;
+        // rows on screen: anything standing on one can reach up into the view from below
+        const cy = S.mode === 'explore' ? Math.round(S.camY) : 0;
+        const r0 = rw ? rw.of(Math.max(0, cy - B.H)) : 0;
+        const r1 = rw ? rw.of(cy + S.VH * 1.6 - B.H) : 0;
+        for (let r = r0; r <= r1; r++) {
+            const camX = r && rw ? rw.camX(S, r) : S.camX;
+            for (const pl of Jn.places) {
+                const rr = relCam(S, camX, pl.cam);
+                if (Math.abs(rr) > Jn.PL * 1.6) continue;
+                for (const pc of pl.pieces) {
+                    if (r && !pc.low) continue;
+                    const p = r ? rw.P : pc.p;
+                    const sx = sxAt(S, pc, rr, p);
+                    if (sx < -pc.ox - 40 || sx > S.VW + pc.ox + 40 || (!r && !inBattleView(S, pc, sx))) continue;
+                    const gy = r ? rw.base(r) + pc.gyLow : pc.gy;
+                    fn(pc, sx, B.H + gy, pl, { r, gy, p, rel: rr });
+                }
             }
         }
     }
@@ -542,16 +656,17 @@
     const focusOn = S => J.focus && S.mode === 'explore' && !S.npcOn && performance.now() - J.focusAt < 400;
     J.depthItems = function (S) {
         const out = [];
-        visible(S, (pc, sx, base, pl) => {
+        visible(S, (pc, sx, base, pl, v) => {
             const a = alphaOf(pc);
             if (a < 0.02) return;
             out.push({ y: base, glow: pc.lights.length && SK.DayCycle ? (lg, k) => SK.DayCycle.pieceLights(lg, pc.lights, R(sx), base, k * a) : null, draw: g => {
                 if (a < 1) g.globalAlpha = a;
-                g.drawImage(pc.c, R(sx - pc.ox), R(base - pc.oy));
+                // up close (the streets below) without the haze of distance
+                g.drawImage(v.r && pc.cNear ? pc.cNear : pc.c, R(sx - pc.ox), R(base - pc.oy));
                 if (pc.anim) pc.anim(g, R(sx), base, pc.s, S, pc);
                 g.globalAlpha = 1;
-                if (pc === J.focus && focusOn(S)) {
-                    const mx = pc.door != null ? S.VW * (FOCUS + pc.x) + pc.door - rel(S, pl.cam) * pc.p : sx;
+                if (pc === J.focus && v.r === J.focusRow && focusOn(S)) {
+                    const mx = pc.door != null ? S.VW * (FOCUS + pc.x) + pc.door - v.rel * v.p : sx;
                     marker(g, S, mx, base - pc.oy + pc.top - 9);
                 }
             } });
@@ -568,22 +683,27 @@
         return hit;
     };
     // the usable piece you're standing in front of: { kind, place, key } or null
-    J.focus = null; J.focusAt = 0;
+    J.focus = null; J.focusAt = 0; J.focusRow = 0;
     J.nearStop = function (S, x, y = S.B.footY) {
         let best = null, bd = 1e9;
-        // everything you can use stands behind the path, so you need to be on it
-        if (J.fade > 0.6 && y <= S.B.footY + 8) {
-            const B = S.B, end = pathTop(B) + 5;
-            visible(S, (pc, sx, base, pl) => {
-                if (!STOPS[pc.kind]) return;
+        const B = S.B, rw = S.L.journey.rows, end = pathTop(B) + 5;
+        // which street you're in, and how far down it (in that street's own rows)
+        const gy = y - B.H, row = rw ? rw.of(gy) : 0, local = gy - (rw ? rw.base(row) : 0);
+        // everything you can use stands behind a path, so you need to be on it
+        const onPath = local <= B.footY - B.H + 8 && (row === 0 || local >= pathTop(B) - 4);
+        if (J.fade > 0.6 && onPath) {
+            visible(S, (pc, sx, base, pl, v) => {
+                if (v.r !== row || !STOPS[pc.kind]) return;
+                const pgy = v.r ? pc.gyLow : pc.gy;
                 let cx = sx, reach;
-                if (pc.door != null && pc.gy < end) { cx = S.VW * (FOCUS + pc.x) + pc.door - rel(S, pl.cam) * B.pAt(end); reach = Math.max(7, pc.doorW / 2 + 6); }
+                if (pc.door != null && pgy < end) { cx = S.VW * (FOCUS + pc.x) + pc.door - v.rel * (v.r ? v.p : B.pAt(end)); reach = Math.max(7, pc.doorW / 2 + 6); }
                 else reach = Math.max(9, Math.min(pc.foot * 0.75, S.VW * 0.12));
                 const d = Math.abs(cx - x);
                 if (d < reach && d < bd) { bd = d; best = { pc, pl }; }
             });
         }
         J.focus = best ? best.pc : null;
+        J.focusRow = row;
         J.focusAt = performance.now();
         if (!best) return null;
         const Jn = S.L.journey;
@@ -597,15 +717,16 @@
         const B = S.B, end = pathTop(B) + 5, { col, edge, light, dark } = Jn.walk;
         if (J.fade < 0.02) return;
         if (J.fade < 1) g.globalAlpha = J.fade;
-        visible(S, (pc, sx, base, pl) => {
-            if (pc.door == null || pc.gy >= end) return;
-            const r0 = rel(S, pl.cam), cx0 = S.VW * (FOCUS + pc.x) + pc.door;
+        visible(S, (pc, sx, base, pl, v) => {
+            const pgy = v.r ? pc.gyLow : pc.gy;
+            if (pc.door == null || pgy >= end) return;
+            const off = v.gy - pgy, cx0 = S.VW * (FOCUS + pc.x) + pc.door;
             const w0 = pc.doorW + 2, w1 = Math.max(w0 + 6, pc.doorW * 2.1);
-            const span = Math.max(1, end - pc.gy);
-            for (let gy = pc.gy; gy <= end; gy++) {
-                const k = (gy - pc.gy) / span;
-                const cx = cx0 - r0 * B.pAt(gy), hw = lerp(w0, w1, k) / 2;
-                const xl = R(cx - hw), xr = R(cx + hw), y = B.H + gy;
+            const span = Math.max(1, end - pgy);
+            for (let gy = pgy; gy <= end; gy++) {
+                const k = (gy - pgy) / span;
+                const cx = cx0 - v.rel * (v.r ? v.p : B.pAt(gy)), hw = lerp(w0, w1, k) / 2;
+                const xl = R(cx - hw), xr = R(cx + hw), y = B.H + off + gy;
                 g.fillStyle = col; g.fillRect(xl, y, xr - xl, 1);
                 g.fillStyle = edge; g.fillRect(xl - 1, y, 1, 1); g.fillRect(xr, y, 1, 1);
                 const h = (gy * 37 + R(pc.x * 1000)) % 11;
@@ -640,33 +761,45 @@
     // is a spot on the ground taken by a piece (so wild Pokemon don't pop out of a pond)?
     J.blocked = function (S, x, gy) {
         let hit = false;
-        visible(S, (pc, sx) => {
+        visible(S, (pc, sx, base, pl, v) => {
             if (hit) return;
             const half = pc.foot;
             const deep = pc.flat ? pc.s * 0.5 : (pc.meta ? Math.max(8, pc.s * 0.5) : 8);
-            if (Math.abs(x - sx) < half && gy <= pc.gy + 4 && gy >= pc.gy - deep) hit = true;
+            if (Math.abs(x - sx) < half && gy <= v.gy + 4 && gy >= v.gy - deep) hit = true;
         });
         return hit;
     };
     J.placeName = function (S) {
         const Jn = S && S.L && S.L.journey;
         if (!Jn) return '';
-        const i = ((Math.round(S.camX / Jn.PL) % Jn.places.length) + Jn.places.length) % Jn.places.length;
-        return Jn.places[i].name;
+        return Jn.places[placeAt(S)].name;
     };
-    // where to stand on arriving in an area: where you left off, or the first place
+    // Where you left off in each area: how far along its road, and which street you were
+    // on (id@y, kept as a share of the screen height so it holds when the screen changes)
+    J.remember = function (S) {
+        if (!S || !S.biomeId || !S.B) return;
+        const id = S.biomeId, dy = S.mode === 'inside' && S.outside ? S.outside.dy : S.dy;
+        J.pos[id] = Math.round(S.camX);
+        J.pos[id + '@y'] = typeof dy === 'number' ? Math.round(dy / S.B.VH * 1e4) / 1e4 : 0;
+    };
     J.startX = function (id) { return J.pos[id] != null ? J.pos[id] : 0; };
+    J.startY = function (id, B) { const k = J.pos[id + '@y']; return typeof k === 'number' && B ? Math.round(k * B.VH) : 0; };
     J.snapshot = function (S) {
-        const out = { ...J.pos };
-        if (S && S.biomeId) out[S.biomeId] = Math.round(S.camX);
-        return out;
+        J.remember(S);
+        return { ...J.pos };
     };
     J.restore = function (pos) { J.pos = pos && typeof pos === 'object' ? { ...pos } : {}; };
 
+    // the place in front of you, in whichever street you're in
+    function placeAt(S) {
+        const Jn = S.L.journey, n = Jn.places.length, r = rowOf(S);
+        const at = Math.round(S.camX / Jn.PL) + (r && Jn.rows ? r * Jn.rows.shift : 0);
+        return ((at % n) + n) % n;
+    }
     function track(S) {
         const Jn = S.L.journey;
         if (!Jn) return;
-        const i = ((Math.round(S.camX / Jn.PL) % Jn.places.length) + Jn.places.length) % Jn.places.length;
+        const i = placeAt(S);
         if (i === Jn.cur) return;
         const first = Jn.cur < 0;
         Jn.cur = i;
@@ -703,7 +836,10 @@
                 L.props.sort((a, b) => a.gy - b.gy);
             }
             L.journey = buildJourney(id, B, L);
-            if (L.journey) L.journey.walk = sampleWalk(B, L);
+            if (L.journey) {
+                L.journey.walk = sampleWalk(B, L);
+                L.journey.rows = buildRows(B, L, L.journey, id);
+            }
             return L;
         };
         def.events = (S, L, dt) => {
