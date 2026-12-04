@@ -309,7 +309,19 @@
 
     // ---------------------------------------------------------------- build
     const J = SK.Journey = { pos: {}, onPlace: null };
+    // pieces you can walk up to and use (the game decides what each one does)
+    const STOPS = {
+        lab: 1, center: 1, mart: 1, house: 1, cabin: 1, lodge: 1, hut: 1, stilthut: 1, barn: 1, igloo: 1, tent: 1, hideout: 1,
+        lighthouse: 1, windmill: 1, lookout: 1, shrine: 1, machine: 1, stormtower: 1,
+        pond: 1, lake: 1, pier: 1, tidepool: 1, bush: 1, sign: 1, campfire: 1,
+        fossil: 1, tablet: 1, stones: 1, ruins: 1, prism: 1, minecart: 1
+    };
     const pathTop = B => B.footY - B.H - Math.round(B.VH * 0.055) - 3;
+    // a place's centre sits right of the trainer (who stands at 0.56) so it isn't hidden behind you
+    const FOCUS = 0.7;
+    // where you can walk, relative to the usual line: from the top of the path (where the
+    // walkways meet it) down to just above the bottom of the scene
+    J.band = B => ({ top: B.H + pathTop(B) + 3 - B.footY, bottom: B.VH + (B.EXT || 0) - 6 - B.footY });
     // camera distance between place centres
     const placeLen = B => Math.round(B.VW * 1.7);
 
@@ -355,7 +367,7 @@
             : (LIGHTS[kind] || []).map(([dx, dy, r, col]) => ({ dx: dx * s, dy: dy * s, r: Math.max(5, r * s), color: col || (pal && pal.glow) || WARM }));
         const flat = ['pond', 'lake', 'rails', 'tidepool', 'pier', 'flowerbed'].includes(kind);
         return {
-            kind, c, ox, oy, x, gy, s, p: B.pAt(gy), lights, meta, extra: extra || {}, flat,
+            kind, c, ox, oy, x, gy, s, p: B.pAt(gy), lights, meta, extra: extra || {}, flat, top: STOPS[kind] ? topRow(c) : 0,
             anim: meta && BANIM[kind] ? BANIM[kind] : ANIMS[kind],
             foot: meta && meta.foot ? meta.foot : (flat ? s * 1.3 : s * 0.75),
             door: meta && meta.door != null && !(extra && extra.noPath) ? meta.door : null,
@@ -363,19 +375,113 @@
         };
     }
 
+    // first row of a piece's picture with anything in it
+    function topRow(c) {
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 0) return y;
+        return 0;
+    }
+
+    // ---------------------------------------------------------------- tall grass
+    // A patch of tall grass on the path between each pair of places. It stands just in
+    // front of your feet, so you wade through it; wild Pokemon hide in it.
+    const GRASS = {
+        meadow: ['#2a6a26', '#3f9a34', '#6cc44c', '#9ae070'],
+        forest: ['#1a4a22', '#2a6a30', '#46904a', '#6ab45e'],
+        coast: ['#6a7a34', '#93a646', '#c2d06a', '#e4ec9a'],
+        canyon: ['#7a5a26', '#a8843a', '#d2b05a', '#f0d888'],
+        snow: ['#3e6a70', '#5e9098', '#a8ccd4', '#f4fbff'],
+        marsh: ['#2e4a30', '#46683e', '#6a8a50', '#9ab070'],
+        night: ['#0e2a30', '#16404a', '#24606a', '#3a8a8a'],
+        hollow: ['#22142a', '#36203e', '#52345a', '#7a5a7e']
+    };
+    const RUBBLE = ['#1e1828', '#3a3048', '#5a4e6c', '#7e72a0'];
+    J.grassColor = area => (GRASS[area] || RUBBLE)[2];
+    // One row of a tall-grass field. The field is drawn as several rows, each sorted by
+    // depth on its own, so you can wade into it and the rows in front hide your legs.
+    // `back` (0..1) darkens the rows further from the camera.
+    function grassRow(area, w, h, r, back) {
+        const c = makeCanvas(w, h), g = c.getContext('2d');
+        const px = (x, y, col) => { g.fillStyle = col; g.fillRect(x, y, 1, 1); };
+        const P = GRASS[area];
+        // the trampled ground under this row, a shade darker than the meadow
+        g.fillStyle = SK.rgba((P || RUBBLE)[0], 0.4);
+        g.fillRect(2, h - 6, w - 4, 6);
+        g.fillRect(1, h - 5, 1, 4); g.fillRect(w - 2, h - 5, 1, 4);
+        if (!P) {
+            // the cavern: loose rubble where Pokemon burrow
+            for (let i = 0; i < w / 6; i++) {
+                const x = 4 + r() * (w - 8), rad = 1.2 + r() * 2.2, y = h - 2 - rad * 0.6 - r() * 2;
+                g.fillStyle = RUBBLE[0]; SK.ellipse(g, x, y + 0.5, rad + 0.8, rad * 0.75 + 0.8);
+                g.fillStyle = RUBBLE[1 + Math.floor(r() * 2)]; SK.ellipse(g, x, y, rad, rad * 0.72);
+                px(R(x - rad * 0.4), R(y - rad * 0.4), RUBBLE[3]);
+            }
+            threshold(c);
+            return c;
+        }
+        // clumps of blades fanning out, shorter towards the ends of the row
+        const cols = back > 0.5 ? [P[0], P[1], P[2]] : [P[1], P[2], P[3]];
+        const base = h - 2;
+        for (let x = 3 + Math.floor(r() * 2); x < w - 3; x += 3 + Math.floor(r() * 2)) {
+            const env = Math.min(1, Math.min(x, w - x) / (w * 0.14));
+            const tall = (6 + r() * 6) * (0.45 + 0.55 * env);
+            for (let b = -2; b <= 2; b++) {
+                const bh = Math.max(3, R(tall * (1 - Math.abs(b) * 0.16)));
+                const lean = b * 0.55 + (r() - 0.5) * 0.6;
+                for (let k = 0; k < bh; k++) {
+                    const f = k / bh;
+                    px(R(x + b * 0.6 + lean * f * 3), base - k, f < 0.35 ? cols[0] : f < 0.8 ? cols[1] : cols[2]);
+                }
+            }
+        }
+        threshold(c);
+        return c;
+    }
+    // A patch of tall grass between two places, deep enough to walk into from the path or
+    // to walk around along the meadow in front. Rows from the back of the path forward.
+    const FIELD = { top: -10, step: 5, rows: 7 };
+    // x: across, in screen widths from the place centre; top: rows start this far below the
+    // usual walking line; wide: width in screen widths
+    function grassField(area, B, i, x = 0.85, top = FIELD.top, wide = 0.36, n = FIELD.rows) {
+        const W = R(B.VW * wide), h = 18, mid = (n - 1) / 2;
+        // rows line up when the field is in the middle of the screen
+        const anchor = B.VW * (FOCUS + x - 0.5);
+        const out = [];
+        for (let k = 0; k < n; k++) {
+            const t = (k - mid) / (mid + 0.7);
+            const w = Math.max(20, R(W * Math.sqrt(1 - t * t)));
+            const gy = B.footY - B.H + top + k * FIELD.step;
+            out.push({
+                kind: 'tallgrass', grass: true, c: grassRow(area, w, h, rng(4200 + i * 31 + k * 7), 1 - k / (n - 1)), ox: R(w / 2), oy: h - 1,
+                x, anchor, gy, s: 10, p: B.pAt(gy), lights: [], meta: null, extra: {}, flat: true, anim: null,
+                foot: w / 2, door: null, doorW: 6, top: 0
+            });
+        }
+        return out;
+    }
+
     function buildJourney(area, B, L) {
         const list = PLACES[area];
         if (!list) return null;
         const PL = placeLen(B);
-        const places = list.map((pl, pi) => ({ name: pl.name, cam: pi * PL, pieces: pl.items.map((it, i) => buildPiece(B, L, area, it, i, pi)).filter(Boolean) }));
+        // tall grass on the path between places, and a bigger patch out in the meadow below
+        const deep = B.EXT ? R(B.VH - B.footY + B.EXT * 0.3) : 0;
+        const places = list.map((pl, pi) => ({
+            name: pl.name, cam: pi * PL,
+            pieces: [...pl.items.map((it, i) => buildPiece(B, L, area, it, i, pi)).filter(Boolean), ...grassField(area, B, pi),
+                ...(deep ? grassField(area, B, pi + 50, pi % 2 ? 0.1 : 0.45, deep, 0.5, 9) : [])]
+        }));
         return { places, PL, len: PL * places.length, cur: -1 };
     }
 
     // signed camera distance from a place, taking the shortest way round the loop
     const rel = (S, cam) => { const len = S.L.journey.len; return wrap(S.camX - cam + len / 2, len) - len / 2; };
-    // a place's centre sits right of the trainer (who stands at 0.56) so it isn't hidden behind you
-    const FOCUS = 0.7;
-    const screenX = (S, pl, pc) => S.VW * (FOCUS + pc.x) - rel(S, pl.cam) * pc.p;
+    // a piece's screen x; anchored pieces (the grass rows) line up at their anchor instead of
+    // at the place's centre, so a field reads as one patch while you walk through it
+    const screenX = (S, pl, pc) => {
+        const r = rel(S, pl.cam);
+        return pc.anchor != null ? S.VW * (FOCUS + pc.x) - pc.anchor - (r - pc.anchor) * pc.p : S.VW * (FOCUS + pc.x) - r * pc.p;
+    };
     // in battle, drop pieces standing near the front or right behind the opponent, so a
     // lit house never reads as a box around the wild Pokemon
     const inBattleView = (S, pc, sx) => {
@@ -409,9 +515,22 @@
     }
     const alphaOf = pc => (pc.meta ? J.fade : 1);
 
+    // a little bouncing arrow over the thing you can use
+    function marker(g, S, x, y) {
+        const b = R(Math.abs(Math.sin(S.t * 5)) * -2);
+        y += b;
+        g.fillStyle = '#1e1a26';
+        for (let i = 0; i < 5; i++) g.fillRect(R(x - 5 + i), R(y + i - 1), 11 - i * 2, 1);
+        g.fillRect(R(x - 4), R(y - 2), 9, 1);
+        g.fillStyle = '#ffffff';
+        for (let i = 0; i < 4; i++) g.fillRect(R(x - 3 + i), R(y + i - 1), 7 - i * 2, 1);
+        g.fillStyle = '#ffe066';
+        g.fillRect(R(x - 3), R(y - 1), 7, 1);
+    }
+    const focusOn = S => J.focus && S.mode === 'explore' && !S.npcOn && performance.now() - J.focusAt < 400;
     J.depthItems = function (S) {
         const out = [];
-        visible(S, (pc, sx, base) => {
+        visible(S, (pc, sx, base, pl) => {
             const a = alphaOf(pc);
             if (a < 0.02) return;
             out.push({ y: base, draw: g => {
@@ -419,9 +538,44 @@
                 g.drawImage(pc.c, R(sx - pc.ox), R(base - pc.oy));
                 if (pc.anim) pc.anim(g, R(sx), base, pc.s, S, pc);
                 g.globalAlpha = 1;
+                if (pc === J.focus && focusOn(S)) {
+                    const mx = pc.door != null ? S.VW * (FOCUS + pc.x) + pc.door - rel(S, pl.cam) * pc.p : sx;
+                    marker(g, S, mx, base - pc.oy + pc.top - 9);
+                }
             } });
         });
         return out;
+    };
+    // are feet at (x, y) on screen inside a patch of tall grass? Each row covers the ground
+    // from its own base back to the row behind it.
+    J.inGrass = function (S, x, y = S.B.footY) {
+        let hit = false;
+        visible(S, (pc, sx, base) => {
+            if (pc.grass && y > base - FIELD.step - 1 && y <= base + 1 && Math.abs(sx - x) < pc.foot - 4) hit = true;
+        });
+        return hit;
+    };
+    // the usable piece you're standing in front of: { kind, place, key } or null
+    J.focus = null; J.focusAt = 0;
+    J.nearStop = function (S, x, y = S.B.footY) {
+        let best = null, bd = 1e9;
+        // everything you can use stands behind the path, so you need to be on it
+        if (J.fade > 0.6 && y <= S.B.footY + 8) {
+            const B = S.B, end = pathTop(B) + 5;
+            visible(S, (pc, sx, base, pl) => {
+                if (!STOPS[pc.kind]) return;
+                let cx = sx, reach;
+                if (pc.door != null && pc.gy < end) { cx = S.VW * (FOCUS + pc.x) + pc.door - rel(S, pl.cam) * B.pAt(end); reach = Math.max(7, pc.doorW / 2 + 6); }
+                else reach = Math.max(9, Math.min(pc.foot * 0.75, S.VW * 0.12));
+                const d = Math.abs(cx - x);
+                if (d < reach && d < bd) { bd = d; best = { pc, pl }; }
+            });
+        }
+        J.focus = best ? best.pc : null;
+        J.focusAt = performance.now();
+        if (!best) return null;
+        const Jn = S.L.journey;
+        return { kind: best.pc.kind, place: best.pl.name, key: `${S.biomeId}:${Jn.places.indexOf(best.pl)}:${best.pl.pieces.indexOf(best.pc)}` };
     };
     // A dirt walkway from each door down to the main path. It is drawn on the ground row
     // by row with the ground's own parallax, so it stays attached at both ends.
@@ -520,12 +674,35 @@
         const def = SK.BIOMES[id];
         const build = def.build, events = def.events, depth = def.depthItems, lights = def.lights, groundFx = def.groundFx;
         def.build = B => {
-            const L = build(B);
+            const specs = [], props = SK.props;
+            SK.props = (BB, o) => { specs.push(o); return props(BB, o); };
+            let L;
+            try { L = build(B); } finally { SK.props = props; }
+            const near = specs.reduce((a, o) => (!a || o.gy > a.gy ? o : a), null);
+            if (near && B.EXT) {
+                const v = B.VH, cap = v * 0.11;
+                const sz = [Math.min(near.size[0], cap * 0.6), Math.min(near.size[1], cap)];
+                for (const [k, f] of [[1, 0.22], [2, 0.62], [3, 0.95]]) {
+                    L.props.push(props(B, Object.assign({}, near, {
+                        gy: R(B.GH + B.EXT * f), seed: (near.seed || 1) + 97 * k,
+                        size: [sz[0] * (1 + f * 0.25), sz[1] * (1 + f * 0.25)], gap: [near.gap[0] * 1.3, near.gap[1] * 1.6]
+                    })));
+                }
+                L.props.sort((a, b) => a.gy - b.gy);
+            }
             L.journey = buildJourney(id, B, L);
             if (L.journey) L.journey.walk = sampleWalk(B, L);
             return L;
         };
-        def.events = (S, L, dt) => { if (events) events(S, L, dt); if (L.journey) { track(S); fadeStep(S, dt); } };
+        def.events = (S, L, dt) => {
+            if (events) events(S, L, dt);
+            if (!L.journey) return;
+            track(S); fadeStep(S, dt);
+            const T = S.actors.trainer;
+            if (S.mode === 'explore' && Math.hypot(S.walkV, S.walkVY) > 1 && Math.random() < dt * 16 && J.inGrass(S, T.x + T.ox, T.y)) {
+                SK.FX.particle(S, { x: T.x + (Math.random() - 0.5) * 12, y: T.y - 3 - Math.random() * 6, vx: (Math.random() - 0.5) * 30, vy: -18 - Math.random() * 14, ay: 70, life: 0.45, size: 1, color: J.grassColor(id) });
+            }
+        };
         def.depthItems = (S, L) => [...(depth ? depth(S, L) : []), ...J.depthItems(S)];
         def.groundFx = (g, S, L) => { if (groundFx) groundFx(g, S, L); if (L.journey) J.groundFx(g, S); };
         // dark areas (the cave) cut light holes for lamps and crystals

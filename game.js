@@ -358,7 +358,8 @@ function enterGame() {
         await teamReady;
         Quests.ensure();
         renderObjectives();
-        runAction(playChapterIntro);
+        await runAction(playChapterIntro);
+        if (typeof Roam !== 'undefined') Roam.hint();
     }, 1500);
 }
 
@@ -760,12 +761,16 @@ const Dialogue = (() => {
 
     // A question with answer buttons; resolves to the chosen index (-1 if cancelled).
     // opts.auto: which answer Auto Play picks (default 0; false = the caller decides).
+    // opts.who: someone asking it (their name shows, as on their lines); otherwise the game asks.
     function ask(prompt, options, opts = {}) {
         finishTyping();
         const id = ++lineId;
         full = fill(prompt);
-        elements.dialogueName.hidden = true;
-        elements.dialogue.className = 'dialogue-box system ready';
+        const who = opts.who ? speaker(opts.who) : null;
+        elements.dialogueName.textContent = who ? who.name : '';
+        elements.dialogueName.hidden = !(who && who.name);
+        elements.dialogue.className = `dialogue-box ${who ? who.cls : 'system'} ready`;
+        if (who) logStory((who.name ? who.name + ': ' : '') + full);
         elements.dialogueText.textContent = full;
         elements.dialogue.hidden = false;
         elements.dialogueChoices.innerHTML = options.map((o, i) => `<button onclick="Dialogue.pick(${i})">${escapeHtml(fill(o))}</button>`).join('');
@@ -1197,57 +1202,74 @@ function giveRequestReward(area) {
 // Exploration
 // =====================================================================
 let battleStreak = 0; // EXPLORE steps in a row that were battles
+// EXPLORE: walk on a little way by yourself, then something happens
 function enhancedExploreArea() {
     if (battle) return;
     runAction(async () => {
+        if (Scene.isInside()) await Scene.leave();
         const st = gameState.story;
         const ch = currentChapter();
-        const loc = gameState.location;
-        const here = ch && loc === ch.area;
+        const here = ch && gameState.location === ch.area;
         if (here && !st.introSeen[st.chapter]) { await playChapterIntro(); return; }
 
         logStory(`Exploring ${Scene.biome().name}...`);
         await Scene.walk(rint(14, 18) / 10);
         if (SK.DayCycle) SK.DayCycle.advance(0.2); // each stretch of road takes a little while
-        const stat = areaStat(loc);
-        stat.explores = (stat.explores || 0) + 1;
-        // walking together builds friendship
-        gameState.team.forEach(m => { if (Math.random() < 0.5) M.addFriendship(m, 1); });
-
-        if (!ensureHealthyLead()) {
-            toast("Your Pokemon are too tired to fight. Heal them with the BAG or at the Pokemon Center (MENU).");
-            return;
-        }
-        // this map's own story moves on every few steps
-        if (here && await Arcs.step()) {
-            if (!battle) { await playBonds(); checkLevelUp(); saveGame(true); }
-            return;
-        }
-        if (here && st.bossReady) { await startBossBattle(); return; }
-
-        // a Quest Board parcel for someone here
-        const parcel = Quests.deliveryHere();
-        if (parcel) { await Quests.deliver(parcel); await playBonds(); return; }
-
-        // someone in this area may need a hand (one request per area, different each save)
-        const rs = gameState.requests[loc];
-        const offer = areaRequest(loc) && stat.explores >= 2 && (!rs ? Math.random() < 0.45 : rs.state === 'declined' && Math.random() < 0.12);
-        if (offer) { await offerRequest(loc); await playBonds(); return; }
-
-        // Not every step is a battle: activities (fishing, digging, rescues, quizzes...),
-        // wild Pokemon, trainers, and little events on the road. About one step in
-        // three is a battle, and never more than two battles in a row.
-        // Story objectives that need an activity make one more likely.
-        const actP = pendingActKinds(loc).length ? 0.42 : 0.32;
-        // Team Rocket grunts to beat for the story: they patrol more often
-        const rocketHunt = here && !st.bossReady && ch.objectives.some((o, i) => o.type === 'rocket' && objectiveCount(i) < o.count);
-        const canFight = battleStreak < 2;
-        const r = Math.random();
-        if (r < actP) { battleStreak = 0; await runActivity(); }
-        else if (canFight && r < actP + 0.24) { battleStreak++; await startWildBattle(); }
-        else if (canFight && r < actP + (rocketHunt ? 0.42 : 0.34) && gameState.stats.battles > 1) { battleStreak++; await startTrainerBattle({ rocket: rocketHunt }); }
-        else { battleStreak = 0; await randomEvent(); await playBonds(); }
+        await exploreStep();
     });
+}
+
+// What happens on a stretch of road, whether you pressed EXPLORE or walked there yourself.
+// opts.roam (walking by hand): the boss waits for you to press EXPLORE, and wild Pokemon
+// mostly come out of the tall grass rather than jumping you on the path.
+async function exploreStep(opts = {}) {
+    const st = gameState.story;
+    const ch = currentChapter();
+    const loc = gameState.location;
+    const here = ch && loc === ch.area;
+    if (here && !st.introSeen[st.chapter]) { await playChapterIntro(); return; }
+    const stat = areaStat(loc);
+    stat.explores = (stat.explores || 0) + 1;
+    // walking together builds friendship
+    gameState.team.forEach(m => { if (Math.random() < 0.5) M.addFriendship(m, 1); });
+
+    if (!ensureHealthyLead()) {
+        toast("Your Pokemon are too tired to fight. Heal them with the BAG or at the Pokemon Center (MENU).");
+        return;
+    }
+    // this map's own story moves on every few steps
+    if (here && await Arcs.step()) {
+        if (!battle) { await playBonds(); checkLevelUp(); saveGame(true); }
+        return;
+    }
+    if (here && st.bossReady) {
+        if (!opts.roam) { await startBossBattle(); return; }
+        toast(`${bossLabel(ch)} is waiting. Press EXPLORE when your team is ready!`);
+        return;
+    }
+
+    // a Quest Board parcel for someone here
+    const parcel = Quests.deliveryHere();
+    if (parcel) { await Quests.deliver(parcel); await playBonds(); return; }
+
+    // someone in this area may need a hand (one request per area, different each save)
+    const rs = gameState.requests[loc];
+    const offer = areaRequest(loc) && stat.explores >= 2 && (!rs ? Math.random() < 0.45 : rs.state === 'declined' && Math.random() < 0.12);
+    if (offer) { await offerRequest(loc); await playBonds(); return; }
+
+    // Not every step is a battle: activities (fishing, digging, rescues, quizzes...),
+    // wild Pokemon, trainers, and little events on the road. About one step in
+    // three is a battle, and never more than two battles in a row.
+    // Story objectives that need an activity make one more likely.
+    const actP = pendingActKinds(loc).length ? 0.42 : 0.32;
+    // Team Rocket grunts to beat for the story: they patrol more often
+    const rocketHunt = here && !st.bossReady && ch.objectives.some((o, i) => o.type === 'rocket' && objectiveCount(i) < o.count);
+    const canFight = battleStreak < 2;
+    const r = Math.random();
+    if (r < actP) { battleStreak = 0; await runActivity(); }
+    else if (canFight && r < actP + 0.24) { battleStreak++; if (opts.roam) await wildSighting(); else await startWildBattle(); }
+    else if (canFight && r < actP + (rocketHunt ? 0.42 : 0.34) && gameState.stats.battles > 1) { battleStreak++; await startTrainerBattle({ rocket: rocketHunt }); }
+    else { battleStreak = 0; await randomEvent(); await playBonds(); }
 }
 
 function exploreRandomEvent() {
@@ -1464,6 +1486,7 @@ async function startOutbreak() {
 function searchForSecrets() {
     if (battle) return;
     runAction(async () => {
+        if (Scene.isInside()) await Scene.leave();
         logStory("Searching the area...");
         Scene.fx('search');
         await wait(1000);
@@ -1899,16 +1922,23 @@ const TRAINER_BYE = [
 ];
 
 // opts.approach (default true): they walk up and ask first, so you can say no
+// opts.name / opts.url: someone you already know (a shopper you got talking to) instead of a
+// passing trainer; opts.agreed: you've already said yes, so they don't ask again
 async function startTrainerBattle(opts = {}) {
     const loc = gameState.location;
     const t = pickTrainer(loc, opts.rocket ? tc0 => tc0.rocket : null);
     const tc = TRAINERS[t.key];
-    const name = `${tc.cls} ${t.nm}`;
+    const name = opts.name || `${tc.cls} ${t.nm}`;
+    const url = opts.url || GD.SPRITE(tc.sprite);
     const met = gameState.trainersMet;
     const again = !!met[t.id];
     const intro = again ? pickOne(TRAINER_AGAIN) : pickOne(tc.intro);
-    if (opts.approach !== false) {
-        await Scene.npcEnter(GD.SPRITE(tc.sprite));
+    if (opts.approach !== false && opts.agreed) {
+        await Scene.npcEnter(url);
+        await Dialogue.show([['@' + name, pickOne(["Plenty of room out here. Ready?", "Alright, this is a good spot. Let's go!", "No holding back, okay?"])]]);
+        Dialogue.close();
+    } else if (opts.approach !== false) {
+        await Scene.npcEnter(url);
         await Dialogue.show([['@' + name, intro]]);
         const c = await Dialogue.ask(`${name} wants to battle!`, ['Battle!', 'Not now'], { auto: 0 });
         if (c !== 0) {
@@ -1934,7 +1964,7 @@ async function startTrainerBattle(opts = {}) {
     battle.loseLine = pickOne(tc.lose);
     battle.trainerId = t.id;
     const appeared = await Scene.startEncounter(Scene.preload(foes[0].sprites.front).then(() => foes[0]), {
-        trainerUrl: GD.SPRITE(tc.sprite),
+        trainerUrl: url,
         party: foes.map(() => true),
         clearNpc: true,
         onFoeShown: () => Dialogue.show([['@' + name, opts.approach === false ? intro : pickOne(["Here I come!", "Don't hold back!", "Let's do this!", "Go, my Pokemon!"])]])
@@ -2401,6 +2431,11 @@ function visitPokemonCenter() {
         await Dialogue.show([['NURSE', "I'll take your Pokemon for a short rest."]]);
         if (care === 'full') healAll(); else basicCare();
         updateUI();
+        if (Scene.isInside() && Scene.roomKind() === 'center') {
+            // the healing machine on the wall does its thing
+            Scene.roomFx('heal');
+            await wait(2900);
+        }
         Scene.fx('heal');
         await wait(700);
         await Dialogue.show([['NURSE', care === 'full'
@@ -2451,6 +2486,7 @@ function buyItem(itemKey, price) {
         gameState.player.money -= price;
         gameState.inventory[itemKey] = (gameState.inventory[itemKey] || 0) + 1;
         logStory(`Bought a ${item.name}!`);
+        if (Scene.isInside()) Scene.roomFx('shop');
     } else {
         logStory("You don't have enough money.");
     }

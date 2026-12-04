@@ -74,7 +74,18 @@ window.GameData = (function () {
         rocketgrunt: { x0: 17, y0: 9, x1: 58, y1: 73 },
         rocketgruntf: { x0: 18, y0: 9, x1: 67, y1: 75 },
         ariana: { x0: 13, y0: 1, x1: 58, y1: 79 },
-        giovanni: { x0: 22, y0: 0, x1: 60, y1: 79 }
+        giovanni: { x0: 22, y0: 0, x1: 60, y1: 79 },
+        // people inside buildings
+        nurse: { x0: 22, y0: 8, x1: 56, y1: 78 },
+        oak: { x0: 24, y0: 6, x1: 56, y1: 78 },
+        'clerk-boss': { x0: 16, y0: 3, x1: 63, y1: 78 },
+        gentleman: { x0: 21, y0: 6, x1: 57, y1: 79 },
+        lady: { x0: 13, y0: 8, x1: 66, y1: 78 },
+        madame: { x0: 28, y0: 11, x1: 53, y1: 79 },
+        sailor: { x0: 20, y0: 6, x1: 58, y1: 78 },
+        skier: { x0: 5, y0: 12, x1: 78, y1: 78 },
+        beauty: { x0: 20, y0: 4, x1: 62, y1: 77 },
+        pokemonrangerf: { x0: 17, y0: 10, x1: 62, y1: 78 }
     };
 
     // Playable characters (pick one at the start)

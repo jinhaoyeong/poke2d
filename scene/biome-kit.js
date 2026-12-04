@@ -271,13 +271,16 @@
 
     // ---------------------------------------------------------------- ground
     // Tileable ground texture with perspective stripes, a walking path and decals.
+    // The texture runs on B.EXT rows below the screen for walking down into; those rows use
+    // their own random stream so the part you always see stays exactly the same.
     SK.groundTex = function (B, o) {
-        const LW = B.LW, GH = B.GH;
-        const c = makeCanvas(LW, GH);
+        const LW = B.LW, GH = B.GH, GT = GH + (B.EXT || 0);
+        const c = makeCanvas(LW, GT);
         const g = c.getContext('2d');
-        const img = g.createImageData(LW, GH);
+        const img = g.createImageData(LW, GT);
         const d = img.data;
-        const r = rng(o.seed || 11);
+        const r0 = rng(o.seed || 11), r2 = rng((o.seed || 11) + 7001);
+        let r = r0;
         const P = o.path;
         const top = new Int16Array(LW), bot = new Int16Array(LW);
         if (P) {
@@ -293,9 +296,10 @@
         }
         const stripeN = o.stripes || 9;
         const stripeAmt = o.stripe != null ? o.stripe : 0.05;
-        for (let y = 0; y < GH; y++) {
+        for (let y = 0; y < GT; y++) {
+            if (y === GH) r = r2;
             const t = y / Math.max(1, GH - 1);
-            const base = sampleStops(o.stops, t);
+            const base = sampleStops(o.stops, Math.min(1, t));
             const k = Math.floor(Math.sqrt(t) * stripeN);
             const sm = k % 2 ? 1 - stripeAmt : 1;
             for (let x = 0; x < LW; x++) {
@@ -324,6 +328,7 @@
             }
         }
         g.putImageData(img, 0, 0);
+        r = r0;
         const info = {
             g, r, LW, GH, top, bot, B,
             onPath: (x, y) => P && y >= top[wrap(Math.round(x), LW)] - 1 && y <= bot[wrap(Math.round(x), LW)] + 1,
@@ -341,6 +346,14 @@
                     if (opt.offPath && info.onPath(x, y)) continue;
                     if (opt.onPath && !info.onPath(x, y)) continue;
                     info.at(Math.round(x), xx => fn(xx, y, t));
+                }
+                // and the meadow below the screen, as thick as the nearest part you can see
+                if (GT > GH && !opt.onPath) {
+                    const n = Math.round(count * (GT - GH) / GH * 0.75);
+                    for (let i = 0; i < n; i++) {
+                        const x = r2() * LW, y = GH + Math.floor(r2() * (GT - GH - 2));
+                        info.at(Math.round(x), xx => fn(xx, y, 1));
+                    }
                 }
             }
         };

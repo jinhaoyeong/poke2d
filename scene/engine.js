@@ -17,12 +17,27 @@
     const tg = tmp.getContext('2d');
     const dark = document.createElement('canvas');
     const dg = dark.getContext('2d');
+    // walking off the top or bottom of a street: the street you left (old) slides away while
+    // the next one (now) slides in
+    const slideOld = document.createElement('canvas');
+    const slideNow = document.createElement('canvas');
     let vignette = null;
     let getState = () => ({ player: {}, team: [] });
 
     const S = {
         VW: 320, VH: 200, PIX: 2, DPR: 1, t: 0, dt: 0,
         camX: 0, camDX: 0, walkV: 0, walking: false,
+        // free walking: moveDir / moveDY are what the player is holding (-1, 0 or 1 across and
+        // up/down), facing is where the trainer looks, roamDist counts the distance walked by
+        // hand. dy is how far the trainer stands in front of (+) or behind (-) the usual line on
+        // the path, pdy the same for the partner, who follows a moment later.
+        moveDir: 0, moveDY: 0, facing: 1, roamDist: 0, pSide: 1, tShift: 0,
+        walkVY: 0, dy: 0, pdy: 0, stride: 0,
+        // camY: how far the view has followed you down into the meadow in front of the path
+        camY: 0, camSnap: true,
+        // inside a building: the room, where you stand in it (ix, iy), the camera across it
+        // (icam), where your partner is (ipx, ipy) and the footsteps it follows (trail)
+        room: null, ix: 0, iy: 0, icam: 0, ipx: 0, ipy: 0, pface: 1, trail: [], stepIn: 0, outside: null,
         wind: 0, gust: 0, rustle: 0, shake: 0, flash: null, cover: null,
         mode: 'explore', biomeId: 'meadow', biome: null, L: null, B: null,
         particles: [], effects: [], texts: [], bubbles: [], ambient: [], glows: [],
@@ -100,6 +115,7 @@
             ph: Math.random() * TAU, hopT: 2, lookT: 5, lookBack: false, walkPhase: 0, lastContact: 0
         };
     }
+    SK.makeActor = makeActor;
     S.actors = {
         trainer: makeActor('trainer', 'biped'), partner: makeActor('partner', 'hop'),
         npc: makeActor('npc', 'biped'), foe: makeActor('foe', 'biped'),
@@ -124,10 +140,26 @@
         const { trainer: T, partner: P, wild: W, ally: A, npc: N, foe: F } = S.actors;
         const ld = lead();
         T.url = (st.player && st.player.sprite) || null;
-        T.x = Math.round(VW * 0.56); T.y = B.footY; T.scale = 1;
+        T.flip = S.facing < 0;   // mirror the trainer when walking left
+        if (S.mode === 'inside' && S.room) {
+            // inside a building everyone stands where they are in the room
+            const cam = Math.round(S.icam);
+            T.x = Math.round(S.ix) - cam; T.y = Math.round(S.iy); T.scale = 1;
+            P.url = ld && ld.sprites ? ld.sprites.front : null;
+            P.x = Math.round(S.ipx) - cam; P.y = Math.round(S.ipy); P.scale = 1;
+            P.flip = (S.pface > 0) !== P.lookBack;
+            for (const a of S.room.people) { a.x = Math.round(a.rx) - cam; a.y = Math.round(a.ry); }
+            for (const k in S.actors) { const a = S.actors[k]; if (a.urlOverride) a.url = a.urlOverride; }
+            return;
+        }
+        // facing left, the camera eases ahead of you so you can see where you're going
+        const roam = S.mode === 'explore';
+        T.x = Math.round(VW * (0.56 - 0.12 * S.tShift)); T.y = B.footY + (roam ? Math.round(S.dy) : 0); T.scale = 1;
         P.url = ld && ld.sprites ? ld.sprites.front : null;
-        P.x = Math.round(T.x - Math.max(38, VH * 0.2)); P.y = B.footY + 3; P.scale = 1; P.flip = !P.lookBack;
-        N.x = Math.round(VW * 0.8); N.y = B.footY - 1; N.scale = 1;
+        // the partner walks behind you, so it swaps sides when you turn around
+        P.x = Math.round(T.x - S.pSide * Math.max(38, VH * 0.2)); P.y = B.footY + 3 + (roam ? Math.round(S.pdy) : 0); P.scale = 1;
+        P.flip = (S.facing > 0) !== P.lookBack;
+        N.x = Math.round(VW * 0.8); N.y = T.y - 1; N.scale = 1;   // visitors come up on your row
         const wild = st.currentWildPokemon;
         W.url = wild && wild.sprites ? wild.sprites.front : W.url;
         W.x = Math.round(VW * 0.71); W.y = B.farY; W.scale = 1;
@@ -145,6 +177,21 @@
     function resetTransient(A) {
         A.ox = 0; A.oy = 0; A.lift = 0; A.sx = 1; A.sy = 1; A.rot = 0; A.walk = 0;
         A.flash = 0; A.silhouette = null; A.silA = 0; A.pivot = 'feet';
+    }
+
+    // how far up (negative) and down (positive) of the usual line you can walk: from the top
+    // of the path down through the meadow in front of it
+    function walkBand() {
+        const B = S.B;
+        if (!B) return { top: 0, bottom: 0 };
+        if (SK.Journey && SK.Journey.band && S.L && S.L.journey) return SK.Journey.band(B);
+        return { top: -10, bottom: B.VH + B.EXT - 6 - B.footY };
+    }
+    // where the camera wants to be: it leaves you alone in the middle of the screen and
+    // follows once you walk near the bottom (or back up)
+    function camTarget() {
+        const B = S.B, y = B.footY + S.dy;
+        return clamp(clamp(S.camY, y - B.VH * 0.88, y - B.VH * 0.8), 0, B.EXT);
     }
 
     // Advance a walk cycle by the distance travelled (art pixels)
@@ -166,7 +213,7 @@
         const s = Math.sin(a.walkPhase);
         a.rot += s * 0.03;
         const contact = Math.floor(a.walkPhase / Math.PI);
-        if (contact !== a.lastContact) { a.lastContact = contact; dust(a, -1); }
+        if (contact !== a.lastContact) { a.lastContact = contact; if (S.mode !== 'inside') dust(a, -1); }
     }
 
     // Pokemon: bounding hops with squash on landing, stretch in the air and a forward lean
@@ -177,12 +224,12 @@
         if (air < 0.25) { a.sy *= 0.9; a.sx *= 1.07; } else { a.sy *= 1 + air * 0.05; a.sx *= 1 - air * 0.03; }
         a.rot += (a.flip ? 1 : -1) * 0.08 * air;
         const contact = Math.floor(a.walkPhase / Math.PI);
-        if (contact !== a.lastContact) { a.lastContact = contact; dust(a, a.flip ? -1 : 1); }
+        if (contact !== a.lastContact) { a.lastContact = contact; if (S.mode !== 'inside') dust(a, a.flip ? -1 : 1); }
     }
 
     function idle(dt) {
         const { trainer: T, partner: P, wild: W, ally: A, npc: N, foe: F } = S.actors;
-        if (S.walkV > 1) { stepWalk(T, S.camDX); stepWalk(P, S.camDX * 1.1); P.lookBack = false; }
+        if (Math.hypot(S.walkV, S.walkVY) > 1) { const d = S.stride; stepWalk(T, d); stepWalk(P, d * 1.1); P.lookBack = false; }
         for (const a of [T, N, F]) {
             if (a.walk) { if (a.style === 'hop') hopPose(a, 3); else bipedPose(a); }
             else a.sy *= 1 + Math.sin(S.t * 2.2 + a.ph) * 0.012;
@@ -222,6 +269,7 @@
         });
     }
 
+    const ROOM_LIGHT = {};
     // Composite a sprite with lighting/flash into `tmp`, then draw it grounded.
     function drawActor(A) {
         if (A.hidden || !A.url) return;
@@ -230,7 +278,7 @@
         if (A.sx < 0.03 || A.sy < 0.03) return;
         const img = s.img, b = s.bounds;
         const iw = img.naturalWidth, ih = img.naturalHeight;
-        const sc = A.scale, light = S.biome.def.light;
+        const sc = A.scale, light = S.mode === 'inside' ? ROOM_LIGHT : S.biome.def.light;
         const gx = A.x + A.ox, gy = A.y + A.oy;
 
         // shadow stays on the ground even when the sprite hops
@@ -323,7 +371,8 @@
         const VW = S.VW, VH = S.VH;
         const H = Math.round(VH * def.horizon);
         const footY = Math.round(VH * 0.8);
-        const B = { VW, VH, H, GH: VH - H, footY, LW: Math.max(256, Math.ceil(VW / 32) * 32 + 64) };
+        // EXT: how much meadow lies below the bottom of the screen for you to walk down into
+        const B = { VW, VH, H, GH: VH - H, footY, LW: Math.max(256, Math.ceil(VW / 32) * 32 + 64), EXT: Math.round(VH * 0.6) };
         const gyChar = footY - H;
         B.pAt = gy => clamp(0.3 + 0.7 * gy / gyChar, 0.3, 1.8);
         B.farY = Math.round(H + B.GH * (def.farGy || (id === 'coast' ? 0.44 : 0.3)));
@@ -396,6 +445,13 @@
         art.width = S.VW; art.height = S.VH;
         world.width = S.VW; world.height = S.VH;
         setBiome(S.biomeId, { keepAmbient: false });
+        if (S.room && SK.Interior) {
+            // rooms are drawn to the screen height: rebuild, keeping your spot in it
+            const fx = S.ix / S.room.w, fy = (S.iy - S.room.floorTop) / (S.room.h - S.room.floorTop);
+            S.room = SK.Interior.build(S.room.kind, S.VH, S.room.opts);
+            S.ix = fx * S.room.w; S.iy = S.room.floorTop + fy * (S.room.h - S.room.floorTop);
+            S.ipx = S.ix; S.ipy = S.iy; S.trail = [];
+        }
     }
     function queueResize() {
         if (resizeQueued) return;
@@ -441,11 +497,9 @@
     // ---------------------------------------------------------------- update
     function update(dt) {
         S.t += dt; S.dt = dt;
-        const target = S.walking ? S.VH * 0.5 : 0;
-        S.walkV += (target - S.walkV) * Math.min(1, dt * 5);
-        if (S.walkV < 0.3 && !S.walking) S.walkV = 0;
-        S.camDX = S.walkV * dt;
-        S.camX += S.camDX;
+        if (S.slide && ((S.slide.t += dt) >= S.slide.dur || S.mode !== 'explore')) S.slide = null;
+        if (S.mode === 'inside' && S.room) stepInside(dt);
+        else walkOutside(dt);
         if (SK.DayCycle) SK.DayCycle.tick(S, dt);
         S.wind = Math.sin(S.t * 0.35) * 0.25 + Math.sin(S.t * 1.1) * 0.08 + S.gust;
         S.rustle = Math.max(0, S.rustle - dt * 0.9);
@@ -454,14 +508,175 @@
 
         layout();
         for (const k in S.actors) resetTransient(S.actors[k]);
+        if (S.room) for (const a of S.room.people) resetTransient(a);
         FX.update(S, dt);
         idle(dt);
+        if (S.room) for (const a of S.room.people) {
+            if (a.moved > 0.01) { stepWalk(a, a.moved); bipedPose(a); }
+            else a.sy *= 1 + Math.sin(S.t * 2.2 + a.ph) * 0.012;
+        }
 
         for (const p of S.ambient) {
             p.x -= S.camDX * (p.depth || 1);
             if (p.x < -12) p.x += S.VW + 20;
+            else if (S.camDX < 0 && p.x > S.VW + 14) p.x -= S.VW + 20;
             SK.AMBIENT[p.type].update(p, S, dt);
         }
+        afterUpdate(dt);
+    }
+
+    // walking outside: EXPLORE walks you forward on its own; otherwise you walk where you're
+    // holding, across (the camera scrolls) and up or down (the camera follows near the edges)
+    function walkOutside(dt) {
+        const free = !S.walking && S.mode === 'explore';
+        const dir = S.walking ? 1 : free ? S.moveDir : 0;
+        const dirY = free ? S.moveDY : 0;
+        if (dir) S.facing = dir;
+        const diag = dir && dirY;
+        const target = dir * S.VH * (S.walking ? 0.5 : 0.42) * (diag ? 0.8 : 1);
+        const targetY = dirY * S.VH * 0.26 * (diag ? 0.85 : 1);
+        S.walkV += (target - S.walkV) * Math.min(1, dt * (dir ? 6 : 8));
+        S.walkVY += (targetY - S.walkVY) * Math.min(1, dt * (dirY ? 8 : 10));
+        if (!dir && Math.abs(S.walkV) < 0.3) S.walkV = 0;
+        if (!dirY && Math.abs(S.walkVY) < 0.3) S.walkVY = 0;
+        const band = walkBand();
+        const dy0 = S.dy;
+        // on a route you can walk on past the top of the path or the bottom of the meadow:
+        // you fade out over the last few steps and come out on the next street
+        const loop = free && !S.slide && !S.npcOn && !(S.busy > 0) && !!(S.L && S.L.journey);
+        const lo = band.top - (loop ? EXIT : 0), hi = band.bottom + (loop ? EXIT : 0);
+        S.dy = clamp(S.dy + S.walkVY * dt, Math.min(lo, S.dy), Math.max(hi, S.dy));
+        if (S.dy === dy0) S.walkVY = 0;   // at the edge of the path / meadow
+        const out = S.dy > band.bottom ? 1 : S.dy < band.top ? -1 : 0;
+        if (out && dirY !== out) {
+            // let go (or turned back) halfway out: step back onto the street
+            const edge = out > 0 ? band.bottom : band.top;
+            S.dy = Math.abs(S.dy - edge) < dt * 50 ? edge : S.dy - out * dt * 50;
+        }
+        const over = out > 0 ? S.dy - band.bottom : out < 0 ? band.top - S.dy : 0;
+        if (loop && out && over >= EXIT - 0.01) nextStreet(out);
+        // the ground nearer the camera slides past faster; scroll so your feet stay planted
+        // on whichever row you're walking along
+        const pk = S.B ? S.B.pAt(S.B.footY + S.dy - S.B.H) : 1;
+        S.camDX = S.walkV * dt / pk;
+        S.camX += S.camDX;
+        const mx = Math.abs(S.walkV * dt);
+        S.stride = Math.hypot(mx, S.dy - dy0);
+        if (S.stride > 0) {
+            if (!S.walking) S.roamDist += S.stride;
+            const toward = (v, to, k) => v + Math.sign(to - v) * Math.min(Math.abs(to - v), k);
+            S.tShift = toward(S.tShift, S.facing < 0 ? 1 : 0, mx / 150);
+            S.pSide = toward(S.pSide, S.facing, mx / 45);
+        }
+        S.pdy += (S.dy - S.pdy) * Math.min(1, dt * 3.5);
+        // fading out as you walk off a street, and back in on the next one
+        const { trainer: T, partner: P } = S.actors;
+        const shown = S.mode === 'explore' ? clamp(Math.min(1 - Math.max(0, S.dy - band.bottom, band.top - S.dy) / EXIT, appear()), 0, 1) : 1;
+        if (shown < 1 || S.faded) { T.alpha = P.alpha = shown; S.faded = shown < 1; }
+        // the view follows you down into the meadow and back up; battles use the usual view
+        if (S.mode !== 'explore') { S.camY = 0; S.camSnap = true; }
+        else if (S.B) {
+            const want = camTarget();
+            if (S.camSnap) { S.camY = want; S.camSnap = false; }
+            else S.camY += (want - S.camY) * Math.min(1, dt * 7);
+        }
+    }
+
+    // how far past the edge of a street you walk (fading out) before the next one comes in
+    const EXIT = 12;
+    // how much you've faded back in on arriving at a new street
+    function appear() {
+        if (!S.slide) return 1;
+        return clamp((S.slide.t / S.slide.dur - 0.35) / 0.5, 0, 1);
+    }
+    // Walk off the bottom of the meadow and you come out on the path of the next street down;
+    // walk up past the top of the path and you come out at the bottom of the next street up.
+    // The route is a loop, so going on and on in either direction brings you back around.
+    function nextStreet(dir) {
+        const Jn = S.L.journey, { trainer: T, partner: P } = S.actors;
+        // the street you're leaving, drawn once more without you on it
+        const th = T.hidden, ph = P.hidden;
+        T.hidden = P.hidden = true;
+        layout(); render();
+        T.hidden = th; P.hidden = ph;
+        if (slideOld.width !== S.VW || slideOld.height !== S.VH) { slideOld.width = S.VW; slideOld.height = S.VH; }
+        const og = slideOld.getContext('2d');
+        og.clearRect(0, 0, S.VW, S.VH);
+        og.drawImage(art, 0, 0);
+        // the next street is a couple of places along (every place comes round in turn)
+        const n = Jn.places.length, k = n < 2 ? 0 : n % 2 ? Math.min(2, n - 1) : 1;
+        S.camX += dir * k * Jn.PL;
+        const band = walkBand();
+        S.dy = S.pdy = dir > 0 ? band.top : band.bottom;
+        S.camSnap = true;
+        S.slide = { dir, t: 0, dur: 0.75 };
+        T.alpha = P.alpha = 0; S.faded = true;
+    }
+
+    // inside a building: walk the floor, sliding along walls and furniture
+    function stepInside(dt) {
+        const Rm = S.room;
+        S.camDX = 0;
+        let dir = S.moveDir, dirY = S.moveDY;
+        if (S.stepIn > 0) { S.stepIn -= dt; dir = 0; dirY = -1; }   // a step in from the doormat
+        if (dir) S.facing = dir;
+        const diag = dir && dirY, spd = S.VH * 0.4;
+        const tx = dir * spd * (diag ? 0.8 : 1), ty = dirY * spd * 0.72 * (diag ? 0.85 : 1);
+        S.walkV += (tx - S.walkV) * Math.min(1, dt * (dir ? 10 : 14));
+        S.walkVY += (ty - S.walkVY) * Math.min(1, dt * (dirY ? 10 : 14));
+        if (!dir && Math.abs(S.walkV) < 0.5) S.walkV = 0;
+        if (!dirY && Math.abs(S.walkVY) < 0.5) S.walkVY = 0;
+        const free = (x, y) => SK.Interior.free(Rm, x, y);
+        let x = S.ix, y = S.iy;
+        const nx = x + S.walkV * dt, ny = y + S.walkVY * dt;
+        if (nx !== x) { if (free(nx, y)) x = nx; else S.walkV = 0; }
+        if (ny !== y) { if (free(x, ny)) y = ny; else S.walkVY = 0; }
+        S.stride = Math.hypot(x - S.ix, y - S.iy);
+        S.ix = x; S.iy = y;
+        // the camera keeps you in view across rooms wider than the screen
+        if (Rm.w <= S.VW) S.icam = Math.round((Rm.w - S.VW) / 2);
+        else S.icam += (clamp(S.ix - S.VW / 2, 0, Rm.w - S.VW) - S.icam) * Math.min(1, dt * 6);
+        // your partner follows in your footsteps, a little way behind
+        const tr = S.trail, last = tr[tr.length - 1];
+        if (!last || Math.hypot(last.x - x, last.y - y) > 2) { tr.push({ x, y }); if (tr.length > 60) tr.shift(); }
+        let need = 26, tx2 = tr.length ? tr[0].x : x, ty2 = tr.length ? tr[0].y : y;
+        for (let i = tr.length - 1; i > 0; i--) {
+            const d = Math.hypot(tr[i].x - tr[i - 1].x, tr[i].y - tr[i - 1].y);
+            if (d >= need) { const k = need / d; tx2 = tr[i].x + (tr[i - 1].x - tr[i].x) * k; ty2 = tr[i].y + (tr[i - 1].y - tr[i].y) * k; break; }
+            need -= d;
+        }
+        // standing still, it comes up beside you instead of hiding behind your legs
+        if (Math.hypot(S.walkV, S.walkVY) < 1 && S.stepIn <= 0) {
+            for (const side of [-S.facing, S.facing]) {
+                const sx = x + side * 26, sy = y + 3;
+                if (free(sx, sy)) { tx2 = sx; ty2 = sy - 2; break; }
+            }
+        }
+        const pdx = tx2 - S.ipx, pdy = ty2 + 2 - S.ipy;
+        if (Math.abs(pdx) > 0.6) S.pface = pdx > 0 ? 1 : -1;
+        S.ipx += pdx * Math.min(1, dt * 9); S.ipy += pdy * Math.min(1, dt * 9);
+        // the people in the room potter about (and stand still while you talk to them)
+        SK.Interior.tick(Rm, S, dt, S.busy > 0 || (typeof Dialogue !== "undefined" && Dialogue.isOpen()));
+    }
+
+    // back out on the path, standing in front of the door you went in by
+    function outdoors() {
+        if (S.mode !== 'inside') return;
+        const o = S.outside || {};
+        S.mode = 'explore'; S.room = null;
+        S.walkV = 0; S.walkVY = 0; S.moveDir = 0; S.moveDY = 0;
+        Object.assign(S, { camX: o.camX ?? S.camX, dy: o.dy ?? 0, pdy: o.dy ?? 0, tShift: 0, pSide: 1, facing: 1 });
+        S.camSnap = true;
+    }
+    // something that happens out on the path while you're indoors walks you out first
+    async function stepOut() {
+        if (S.mode !== 'inside') return;
+        await tweenCover('fade', 0, 1, 0.3);
+        outdoors();
+        await tweenCover('fade', 1, 0, 0.3);
+    }
+
+    function afterUpdate(dt) {
         const def = S.biome.def;
         if (def.events) def.events(S, S.L, dt);
         S.texts = S.texts.filter(t => (t.life -= dt) > 0);
@@ -483,18 +698,20 @@
     }
 
     // ---------------------------------------------------------------- render
-    function drawGround() {
-        const B = S.B, c = S.L.ground;
+    function drawGround(cy = 0) {
+        const B = S.B, c = S.L.ground, GT = c.height;
         const step = 2;
-        for (let y = 0; y < B.GH; y += step) {
+        // only the rows on screen (the ground runs on below the bottom for walking down)
+        const y0 = Math.max(0, cy - B.H) & ~1, y1 = Math.min(GT, cy + S.VH - B.H + 2);
+        for (let y = y0; y < y1; y += step) {
             const off = Math.round(S.camX * B.pAt(y + 1));
             let x = -wrap(off, B.LW);
-            const h = Math.min(step, B.GH - y);
+            const h = Math.min(step, GT - y);
             for (; x < S.VW; x += B.LW) g.drawImage(c, 0, y, B.LW, h, x, B.H + y, B.LW, h);
         }
     }
 
-    function drawLighting() {
+    function drawLighting(cy = 0) {
         const light = S.biome.def.light;
         if (light.dark) {
             dg.globalCompositeOperation = 'source-over';
@@ -513,11 +730,12 @@
             if (S.biome.def.lights) holes.push(...S.biome.def.lights(S, S.L));
             for (const p of S.particles) if (p.glow) holes.push({ x: p.x, y: p.y, r: p.glow * 3, a: 0.8 });
             for (const h of holes) {
-                const gr = dg.createRadialGradient(h.x, h.y, 0, h.x, h.y, h.r);
+                const hy = h.y - cy;
+                const gr = dg.createRadialGradient(h.x, hy, 0, h.x, hy, h.r);
                 gr.addColorStop(0, `rgba(0,0,0,${h.a})`);
                 gr.addColorStop(1, 'rgba(0,0,0,0)');
                 dg.fillStyle = gr;
-                dg.fillRect(h.x - h.r, h.y - h.r, h.r * 2, h.r * 2);
+                dg.fillRect(h.x - h.r, hy - h.r, h.r * 2, h.r * 2);
             }
             dg.globalCompositeOperation = 'source-over';
             g.drawImage(dark, 0, 0);
@@ -535,22 +753,34 @@
     }
 
     function render() {
+        if (S.mode === 'inside' && S.room) { renderInside(); return; }
         const L = S.L, def = S.biome.def, VW = S.VW;
         const DC = SK.DayCycle && SK.DayCycle.active(S) ? SK.DayCycle : null;
+        // camera height: the ground and everything on it move with it, the hills and sky
+        // behind a little less, so walking down the meadow feels like moving through a place
+        const cy = Math.round(S.camY);
         g = artG;
         g.imageSmoothingEnabled = false;
+        g.save();
+        g.translate(0, -Math.round(cy * 0.5));
         g.drawImage(L.sky, 0, 0);
+        if (DC) DC.sky(g, S);
+        g.restore();
         if (DC) {
-            DC.sky(g, S);
             g = worldG;
             g.clearRect(0, 0, VW, S.VH);
             g.imageSmoothingEnabled = false;
         }
         for (const item of L.back) {
+            const oy = Math.round(cy * (item.fn ? 0.72 : clamp(0.7 + (item.p || 0) * 1.5, 0, 1)));
+            if (oy) { g.save(); g.translate(0, -oy); }
             if (item.fn) item.fn(g, S, L);
             else SK.drawWrapped(g, item.c, S.camX * item.p, item.y, VW);
+            if (oy) g.restore();
         }
-        drawGround();
+        g.save();
+        g.translate(0, -cy);
+        drawGround(cy);
         if (def.groundFx) def.groundFx(g, S, L);
 
         for (const gl of S.glows) {
@@ -579,7 +809,7 @@
         // spotlight (evolution): dim the world, redraw the star on top
         if (S.dim > 0) {
             g.fillStyle = `rgba(6,6,16,${S.dim.toFixed(3)})`;
-            g.fillRect(0, 0, VW, S.VH);
+            g.fillRect(0, cy, VW, S.VH);
             if (S.spotlight) drawActor(S.spotlight);
         }
         if (S.restingBall && S.mode === 'battle') {
@@ -590,6 +820,7 @@
         }
 
         FX.drawParticles(g, S);
+        g.restore();
         if (def.front) def.front(g, S, L);
         for (const p of S.ambient) SK.AMBIENT[p.type].draw(g, p, S);
         if (DC) {
@@ -597,8 +828,50 @@
             g = artG;
             g.drawImage(world, 0, 0);
         }
-        if (SK.DayCycle) SK.DayCycle.after(g, S);
-        drawLighting();
+        if (SK.DayCycle) { g.save(); g.translate(0, -cy); SK.DayCycle.after(g, S); g.restore(); }
+        drawLighting(cy);
+        present();
+    }
+
+    // Inside a building: the room, then furniture and people sorted by depth, then the
+    // room's lights. Everyone is already placed in screen coordinates by layout().
+    function renderInside() {
+        const Rm = S.room, VW = S.VW, VH = S.VH, cam = Math.round(S.icam);
+        g = artG;
+        g.imageSmoothingEnabled = false;
+        g.fillStyle = '#0b0910';
+        g.fillRect(0, 0, VW, VH);
+        g.drawImage(Rm.back, -cam, 0);
+        SK.Interior.drawBack(g, S, Rm, cam);
+        const items = [];
+        for (const it of Rm.items) if (it.x - cam + it.c.width > 0 && it.x - cam < VW) items.push({ y: it.y, it });
+        const { trainer: T, partner: P } = S.actors;
+        for (const A of [T, P, ...Rm.people]) if (!A.hidden && A.url) items.push({ y: A.y + A.oy, A });
+        items.sort((a, b) => a.y - b.y);
+        for (const e of items) {
+            if (e.A) drawActor(e.A);
+            else SK.Interior.drawItem(g, S, Rm, e.it, cam);
+        }
+        FX.drawParticles(g, S);
+        SK.Interior.drawFront(g, S, Rm, cam);
+        present();
+    }
+
+    function present() {
+        const VW = S.VW;
+        if (S.slide && S.mode === 'explore' && slideOld.width === VW && slideOld.height === S.VH) {
+            // the old street slides off one way while the new one slides in behind it
+            if (slideNow.width !== VW || slideNow.height !== S.VH) { slideNow.width = VW; slideNow.height = S.VH; }
+            const ng = slideNow.getContext('2d');
+            ng.clearRect(0, 0, VW, S.VH);
+            ng.drawImage(art, 0, 0);
+            const k = ease.inOutQuad(clamp(S.slide.t / S.slide.dur, 0, 1)), d = S.slide.dir;
+            g = artG;
+            g.fillStyle = '#08080c';
+            g.fillRect(0, 0, VW, S.VH);
+            g.drawImage(slideNow, 0, Math.round(d * (1 - k) * S.VH));
+            g.drawImage(slideOld, 0, Math.round(-d * k * S.VH));
+        }
         if (S.flash) {
             g.fillStyle = SK.rgba(S.flash.color, clamp(S.flash.a, 0, 1));
             g.fillRect(0, 0, VW, S.VH);
@@ -730,6 +1003,7 @@
         return Math.max(8, (a.bottom - c.top) * scale + 8);
     }
 
+    const camOff = () => (S.mode === 'explore' ? Math.round(S.camY) : 0);
     function drawHud(sx, sy) {
         const P = S.PIX, u = S.DPR;
         const st = getState();
@@ -748,7 +1022,7 @@
             const pop = k < 0.12 ? ease.outBack(k / 0.12) : 1;
             ctx.globalAlpha = t.life < 0.3 ? t.life / 0.3 : 1;
             ctx.font = font((t.size || 10) * (0.6 + 0.4 * pop));
-            const x = t.x * P + sx, y = (t.y - k * 14) * P + sy;
+            const x = t.x * P + sx, y = (t.y - k * 14 - camOff()) * P + sy;
             ctx.lineWidth = 4 * u;
             ctx.strokeStyle = t.stroke || '#202020';
             ctx.strokeText(t.text, x, y);
@@ -763,7 +1037,7 @@
             const k = 1 - b.life / b.max;
             const pop = k < 0.15 ? ease.outBack(k / 0.15) : 1;
             const out = b.life < 0.2 ? b.life / 0.2 : 1;
-            const cx = (A.x + A.ox) * P + sx, cy = (S.top(A) - 4) * P + sy;
+            const cx = (A.x + A.ox) * P + sx, cy = (S.top(A) - 4 - camOff()) * P + sy;
             const bw = (20 + b.text.length * 8) * u * pop, bh = 22 * u * pop;
             ctx.globalAlpha = out;
             ctx.fillStyle = '#ffffff';
@@ -834,7 +1108,56 @@
         },
         showBanner,
 
+        // free walking: dx -1 (left), 0 or 1 (right); dy -1 (up the path), 0 or 1 (down)
+        move(dx, dy = 0) { S.moveDir = Math.sign(dx); S.moveDY = Math.sign(dy); },
+        face(dir) { S.facing = dir < 0 ? -1 : 1; },
+        isMoving: () => Math.hypot(S.walkV, S.walkVY) > 1,
+        // distance walked by hand since the last call (art pixels)
+        takeRoam() { const d = S.roamDist; S.roamDist = 0; return d; },
+        // what's around the trainer while walking: tall grass underfoot, a place to use
+        roamInfo() {
+            const J = SK.Journey, T = S.actors.trainer;
+            if (S.mode === 'inside' && S.room) return { grass: false, stop: S.busy ? null : SK.Interior.nearSpot(S.room, S.ix, S.iy, S) };
+            if (!J || !S.L || S.mode !== 'explore') return { grass: false, stop: null };
+            const x = T.x + T.ox, y = T.y + T.oy;
+            return { grass: J.inGrass(S, x, y), stop: S.npcOn || S.busy ? null : J.nearStop(S, x, y) };
+        },
+
+        // ---- buildings: step through a door into a room, and back out again
+        isInside: () => S.mode === 'inside' && !!S.room,
+        roomKind: () => (S.room ? S.room.kind : null),
+        enter: busy(async (kind, opts = {}) => {
+            if (!SK.Interior || S.mode !== 'explore') return;
+            S.moveDir = 0; S.moveDY = 0;
+            const T = S.actors.trainer;
+            const c = { cx: T.x, cy: T.y - S.camY - S.height(T) * 0.5 };
+            await tweenCover('iris', 0, 1, 0.45, c);
+            S.outside = { camX: S.camX, dy: S.dy, pdy: S.pdy, facing: S.facing, tShift: S.tShift, pSide: S.pSide };
+            S.room = SK.Interior.build(kind, S.VH, opts);
+            S.room.people.forEach(a => sprite(a.url));
+            S.mode = 'inside';
+            S.walkV = 0; S.walkVY = 0; S.camDX = 0;
+            S.ix = S.room.spawn.x; S.iy = S.room.spawn.y + 12; S.facing = 1; S.stepIn = 0.32;
+            S.ipx = S.ix - 18; S.ipy = S.iy + 6; S.pface = 1; S.trail = [];
+            S.icam = S.room.w <= S.VW ? Math.round((S.room.w - S.VW) / 2) : clamp(S.ix - S.VW / 2, 0, S.room.w - S.VW);
+            if (S.npcOn) { S.npcOn = false; S.actors.npc.hidden = true; }
+            await Promise.all(S.room.people.map(a => spriteReady(a.url)));
+            await tweenCover('iris', 1, 0, 0.5, { cx: S.VW / 2, cy: S.VH * 0.7 });
+        }),
+        leave: busy(async () => {
+            if (S.mode !== 'inside') return;
+            S.moveDir = 0; S.moveDY = 0;
+            await tweenCover('fade', 0, 1, 0.35);
+            outdoors();
+            await SK.wait(80);
+            await tweenCover('fade', 1, 0, 0.4);
+        }),
+        // a moment in the room (the healing machine running, a shop bell...)
+        roomFx(name) { if (S.room && SK.Interior) SK.Interior.fx(S.room, name, S); },
+
         walk: busy(async sec => {
+            await stepOut();
+            S.moveDir = 0; S.moveDY = 0; S.facing = 1;
             S.walking = true;
             await SK.wait(sec * 1000);
             S.walking = false;
@@ -843,10 +1166,13 @@
 
         travel: busy(async id => {
             const { trainer: T, partner: P } = S.actors;
-            const c = { cx: T.x, cy: T.y - S.height(T) * 0.5 };
+            const c = { cx: T.x, cy: T.y - S.camY - S.height(T) * 0.5 };
             if (S.npcOn) { S.npcOn = false; S.actors.npc.hidden = true; }
+            S.moveDir = 0; S.moveDY = 0;
             await tweenCover('iris', 0, 1, 0.55, c);
+            outdoors();
             setBiome(id);
+            S.walkV = 0; S.walkVY = 0; S.facing = 1; S.tShift = 0; S.pSide = 1; S.dy = 0; S.pdy = 0; S.camY = 0; S.camSnap = true;
             S.camX = SK.Journey ? SK.Journey.startX(id) : Math.floor(Math.random() * 2000);
             await SK.wait(150);
             showBanner();
@@ -860,10 +1186,12 @@
         // A story character walks in from the right and stands on the path.
         // opts.mon: it is a Pokemon (bounding gait). opts.shade: drawn as a dark silhouette.
         npcEnter: busy(async (url, opts = {}) => {
+            await stepOut();
             const N = S.actors.npc;
             N.url = url; N.hidden = false; N.alpha = 1;
             N.style = opts.mon ? 'hop' : 'biped';
             N.shade = opts.shade ? 1 : 0;
+            S.moveDir = 0; S.moveDY = 0; S.facing = 1;   // turn to face whoever is coming
             await spriteReady(url);
             S.npcOn = true;
             await walkTo(N, S.VW * 0.35, 0, opts.mon ? 0.9 : 1.2, ease.outQuad);
@@ -907,6 +1235,7 @@
             await SK.wait(350);
             for (let i = 0; i < 3; i++) { S.flash = { color: opts.aura ? '#d8b0ff' : '#ffffff', a: 0.75, decay: 6 }; await SK.wait(150); }
             await tweenCover('bars', 0, 1, 0.5);
+            outdoors();
             // someone who walked up to challenge you steps into the battle proper
             if (opts.clearNpc && S.npcOn) { S.npcOn = false; S.actors.npc.hidden = true; S.actors.npc.shade = 0; }
             const mon = await monPromise;
@@ -920,7 +1249,7 @@
             S.particles.length = 0;
             S.bubbles.length = 0;
             S.hp.wild = mon.hp; S.hp.ally = null;
-            S.walking = false; S.walkV = 0;
+            S.walking = false; S.walkV = 0; S.walkVY = 0; S.moveDir = 0; S.moveDY = 0;
             S.foeParty = opts.party || null;
             const allyUrl = lead() && lead().sprites && (lead().sprites.back || lead().sprites.front);
             await Promise.all([spriteReady(W.url), spriteReady(allyUrl), opts.trainerUrl ? spriteReady(opts.trainerUrl) : null]);
