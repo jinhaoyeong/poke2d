@@ -21,6 +21,11 @@
     // the next one (now) slides in
     const slideOld = document.createElement('canvas');
     const slideNow = document.createElement('canvas');
+    // night glows (litC), and a scratch canvas for whatever is drawn in front of them (near)
+    const litC = document.createElement('canvas');
+    const litG = litC.getContext('2d');
+    const near = document.createElement('canvas');
+    const nearG = near.getContext('2d');
     let vignette = null;
     let getState = () => ({ player: {}, team: [] });
 
@@ -436,10 +441,12 @@
         if (!cw || !ch) return;
         const dpr = window.devicePixelRatio || 1;
         const devW = Math.round(cw * dpr), devH = Math.round(ch * dpr);
-        if (devW === canvas.width && devH === canvas.height && S.L) return;
+        const worldScale = Number(getComputedStyle(canvas).getPropertyValue('--world-scale')) || 1;
+        const pixelScale = Math.max(1, Math.round(devH / 215)) * worldScale;
+        if (devW === canvas.width && devH === canvas.height && pixelScale === S.PIX && S.L) return;
         canvas.width = devW; canvas.height = devH;
         S.DPR = dpr;
-        S.PIX = Math.max(1, Math.round(devH / 215));
+        S.PIX = pixelScale;
         S.VH = Math.ceil(devH / S.PIX);
         S.VW = Math.ceil(devW / S.PIX);
         art.width = S.VW; art.height = S.VH;
@@ -772,7 +779,7 @@
             g.imageSmoothingEnabled = false;
         }
         for (const item of L.back) {
-            const oy = Math.round(cy * (item.fn ? 0.72 : clamp(0.7 + (item.p || 0) * 1.5, 0, 1)));
+            const oy = Math.round(cy * (item.fn && item.p == null ? 0.72 : clamp(0.7 + (item.p || 0) * 1.5, 0, 1)));
             if (oy) { g.save(); g.translate(0, -oy); }
             if (item.fn) item.fn(g, S, L);
             else SK.drawWrapped(g, item.c, S.camX * item.p, item.y, VW);
@@ -801,10 +808,46 @@
         if (def.depthItems) for (const d of def.depthItems(S, L)) items.push({ y: d.y, d });
         for (const k of activeKeys()) items.push({ y: S.actors[k].y + S.actors[k].oy, A: S.actors[k] });
         items.sort((a, b) => a.y - b.y);
-        for (const it of items) {
+        // Window and lamp glows go on their own layer, added after the night grading so
+        // they stay bright. Anything drawn nearer than a glow also rubs it out of that layer,
+        // so a tree or the trainer in front of a lit house still covers its windows.
+        const lightK = SK.DayCycle ? SK.DayCycle.lightK(S) : 0;
+        let lit = false;
+        const drawItem = it => {
             if (it.pr) SK.drawWrapped(g, it.pr.c, S.camX * it.pr.p, it.pr.y, VW);
             else if (it.d) it.d.draw(g);
             else drawActor(it.A);
+        };
+        for (const it of items) {
+            if (lit) {
+                const keep = g;
+                g = nearG;
+                g.setTransform(1, 0, 0, 1, 0, 0);
+                g.clearRect(0, 0, VW, S.VH);
+                g.setTransform(1, 0, 0, 1, 0, -cy);
+                drawItem(it);
+                g.setTransform(1, 0, 0, 1, 0, 0);
+                g = keep;
+                g.save();
+                g.setTransform(1, 0, 0, 1, 0, 0);
+                g.drawImage(near, 0, 0);
+                g.restore();
+                litG.globalCompositeOperation = 'destination-out';
+                litG.drawImage(near, 0, 0);
+            } else drawItem(it);
+            if (it.d && it.d.glow && lightK >= 0.02) {
+                if (!lit) {
+                    if (litC.width !== VW || litC.height !== S.VH) { litC.width = VW; litC.height = S.VH; }
+                    if (near.width !== VW || near.height !== S.VH) { near.width = VW; near.height = S.VH; nearG.imageSmoothingEnabled = false; }
+                    litG.setTransform(1, 0, 0, 1, 0, 0);
+                    litG.clearRect(0, 0, VW, S.VH);
+                    lit = true;
+                }
+                litG.globalCompositeOperation = 'source-over';
+                litG.setTransform(1, 0, 0, 1, 0, -cy);
+                it.d.glow(litG, lightK);
+                litG.setTransform(1, 0, 0, 1, 0, 0);
+            }
         }
         // spotlight (evolution): dim the world, redraw the star on top
         if (S.dim > 0) {
@@ -827,6 +870,12 @@
             DC.grade(worldG, S, world);
             g = artG;
             g.drawImage(world, 0, 0);
+        }
+        if (lit) {
+            g.save();
+            g.globalCompositeOperation = 'lighter';
+            g.drawImage(litC, 0, 0);
+            g.restore();
         }
         if (SK.DayCycle) { g.save(); g.translate(0, -cy); SK.DayCycle.after(g, S); g.restore(); }
         drawLighting(cy);

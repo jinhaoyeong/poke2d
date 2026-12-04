@@ -582,6 +582,9 @@ function applyChatState(state) {
 
 // Phones: the log and the Professor share one panel, switched by tabs
 const isPhone = () => window.matchMedia('(max-width: 600px), (orientation: landscape) and (max-height: 520px)').matches;
+const portraitPhone = window.matchMedia('(max-width: 600px) and (orientation: portrait)');
+elements.objectiveBar.open = !portraitPhone.matches;
+portraitPhone.addEventListener('change', e => { elements.objectiveBar.open = !e.matches; });
 function setSideTab(tab) {
     const chat = tab === 'chat' && chatState() !== 'off';
     document.body.classList.toggle('tab-chat', chat);
@@ -596,6 +599,7 @@ function setSideTab(tab) {
         elements.aiChatDisplay.scrollTop = elements.aiChatDisplay.scrollHeight;
     } else {
         elements.storyText.scrollTop = 0;
+        elements.storyText.parentElement.scrollTop = 0;
     }
 }
 
@@ -919,6 +923,7 @@ function logStory(text) {
     p.textContent = text;
     elements.storyText.prepend(p);
     elements.storyText.scrollTop = 0;
+    elements.storyText.parentElement.scrollTop = 0;
     if (elements.storyText.children.length > 60) elements.storyText.lastChild.remove();
 }
 
@@ -942,6 +947,7 @@ function chapterCard(title, sub) {
 }
 
 function setControlsMode(mode) {
+    elements.controlPad.parentElement.dataset.mode = mode;
     if (mode === 'battle') {
         elements.controlPad.style.display = 'none';
         elements.battleControls.style.display = 'grid';
@@ -949,7 +955,7 @@ function setControlsMode(mode) {
         if (isPhone() && document.body.classList.contains('tab-chat')) setSideTab('log');
     } else {
         elements.battleControls.style.display = 'none';
-        elements.controlPad.style.display = 'flex';
+        elements.controlPad.style.display = '';
     }
 }
 
@@ -963,8 +969,11 @@ function renderObjectives() {
     const el = elements.objectiveBar;
     if (!el) return;
     const ch = currentChapter();
+    const title = el.querySelector('summary');
+    const list = el.querySelector('ul');
     if (!ch) {
-        el.innerHTML = `<div class="obj-title">★ CHAMPION OF THE PRISM</div><ul><li>Free play: every area is open. Rare Pokemon appear more often!</li>${extraObjectives().join('')}</ul>`;
+        title.textContent = '★ CHAMPION OF THE PRISM';
+        list.innerHTML = `<li>Free play: every area is open. Rare Pokemon appear more often!</li>${extraObjectives().join('')}`;
         return;
     }
     const st = gameState.story;
@@ -976,7 +985,8 @@ function renderObjectives() {
     });
     if (st.bossReady) items.push(`<li class="boss"><span>⚠ ${escapeHtml(bossLabel(ch))} awaits. EXPLORE!</span></li>`);
     items.push(...extraObjectives());
-    el.innerHTML = `<div class="obj-title">CH ${st.chapter + 1} · ${escapeHtml(ch.title.toUpperCase())}</div><ul>${items.join('')}</ul>`;
+    title.textContent = `CH ${st.chapter + 1} · ${ch.title.toUpperCase()}`;
+    list.innerHTML = items.join('');
 }
 
 // Side request + outbreak lines for the area you are in
@@ -1607,10 +1617,26 @@ function showMap() {
     if (!mapSelected || !GD.AREAS[mapSelected]) mapSelected = gameState.location;
     showModal($('map-modal'));
     $('map-progress').textContent = `${gameState.unlocked.length}/${GD.AREA_ORDER.length} AREAS`;
+    setMapDetail(true);
     SK.RegionMap.open($('map-canvas'), mapState());
     renderMapNodes();
     renderMapInfo();
+    document.querySelector('#map-modal .map-body').scrollTop = 0;
 }
+
+function setMapDetail(detailed = !$('map-viewport').classList.contains('detailed')) {
+    const viewport = $('map-viewport');
+    viewport.classList.toggle('detailed', detailed);
+    $('map-scale').textContent = detailed ? 'SHOW FULL MAP' : 'ZOOM IN';
+    if (portraitPhone.matches) {
+        const area = SK.RegionMap.AREAS[mapSelected];
+        viewport.scrollLeft = detailed ? viewport.scrollWidth * area.x / SK.RegionMap.W - viewport.clientWidth / 2 : 0;
+    }
+}
+
+portraitPhone.addEventListener('change', () => {
+    if ($('map-modal').style.display === 'flex') setMapDetail(true);
+});
 
 function mapState() {
     const ch = currentChapter();

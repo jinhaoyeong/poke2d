@@ -317,7 +317,7 @@
                 lights.push([c[0] - x, c[1] - y, Math.max(7, ww * 1.4), WARM]);
             }
             if (ex.bushes !== false) bushRow(g, [x0 + 2, x1 - 2], yb, Math.max(4, s * 0.12), r, P.bush);
-            return { lights, smoke: [smoke[0] - x, smoke[1] - y], door: doorX + dw / 2 - x, doorW: dw, foot: (w + dx) / 2 + 2 };
+            return { lights, smoke: [smoke[0] - x, smoke[1] - y], door: doorX + dw / 2 - x, doorW: dw, foundation: { width: w, dx, dy }, foot: (w + dx) / 2 + 2 };
         },
 
         // Professor's lab: a long white building with a blue band, slate hip roof with
@@ -395,7 +395,7 @@
             win(g, x1 + dx * 0.36, wy - dy * 0.42, sw, wh, { frame: P.trim, glass: dk(P.glass, 0.15), cross: false, blinds: true });
             lights.push([gx0 + gw / 2 - x, gtop + gh / 2 - y, gw * 0.6, '#c8ffb0']);
             bushRow(g, [x0 + 3, x0 + w * 0.36, x1 - 3], yb, Math.max(4, s * 0.11), r, P.bush);
-            return { lights, door: dX + dw / 2 - x, doorW: dw, blink: [ax - x, ay - ah - 1 - y], foot: total / 2 + 2 };
+            return { lights, door: dX + dw / 2 - x, doorW: dw, blink: [ax - x, ay - ah - 1 - y], foundation: { width: gw + w, dx, dy }, foot: total / 2 + 2 };
         },
 
         // Pokemon Center: red hip roof with a big Poke Ball, white walls with a red band,
@@ -428,7 +428,7 @@
             }
             win(g, x1 + dx * 0.36, wy - dy * 0.42, Math.max(3, R(dx * 0.34)), wh, { frame: P.trim, glass: dk(P.glass, 0.15), cross: false });
             bushRow(g, [x0 + 3, dX - 6, dX + dw + 6, x1 - 3], yb, Math.max(4, s * 0.1), r, P.bush);
-            return { lights, door: dX + dw / 2 - x, doorW: dw, foot: (w + dx) / 2 + 2 };
+            return { lights, door: dX + dw / 2 - x, doorW: dw, foundation: { width: w, dx, dy }, foot: (w + dx) / 2 + 2 };
         },
 
         // Poke Mart: blue roof, MART sign, shop windows with stocked shelves
@@ -457,7 +457,7 @@
                 box(g, ax, ay + 3, aw, 1, '#2a5aa0');
             }
             bushRow(g, [x0 + 2, x1 - 2], yb, Math.max(4, s * 0.1), r, P.bush);
-            return { lights, door: dX + dw / 2 - x, doorW: dw, foot: (w + dx) / 2 + 2 };
+            return { lights, door: dX + dw / 2 - x, doorW: dw, foundation: { width: w, dx, dy }, foot: (w + dx) / 2 + 2 };
         },
 
         // a red gambrel barn with white trim, X-braced doors, a hayloft and a silo
@@ -525,7 +525,7 @@
             box(g, xc - 1, ly - 5, 2, 3, '#4a3a2a');
             box(g, xc, ly - 2, 1, 1, '#9aa0a8');
             footing(g, x0, x1, yb, dx, dy, P.stone, 2);
-            return { lights: [[xc - x, ly + lh / 2 - y, s * 0.16, WARM], [xc - x, dTop + dh * 0.4 - y, s * 0.2, WARM]], door: xc - x, doorW: dw * 0.8, foot: (w + dx) / 2 + 2 };
+            return { lights: [[xc - x, ly + lh / 2 - y, s * 0.16, WARM], [xc - x, dTop + dh * 0.4 - y, s * 0.2, WARM]], door: xc - x, doorW: dw * 0.8, foundation: { width: w, dx, dy }, foot: (w + dx) / 2 + 2 };
         },
 
         // Dutch windmill: brick base with a gallery, shingled wooden tower, boat cap.
@@ -615,7 +615,7 @@
             if (p.snow) {
                 for (let xx = x0 - 2; xx < x1 + dx; xx += 3) { g.fillStyle = '#f4f8ff'; circle(g, xx, yb + 1 - (xx > x1 ? (xx - x1) * dy / dx : 0), 2); }
             } else bushRow(g, [x1 - 3], yb, Math.max(4, s * 0.11), r, P.bush || { dark: '#2f6a2c', mid: '#46883c' });
-            return { lights, smoke: [smoke[0] - x, smoke[1] - y], door: dX + dw / 2 - x, doorW: dw, foot: (w + dx) / 2 + R(s * 0.16) };
+            return { lights, smoke: [smoke[0] - x, smoke[1] - y], door: dX + dw / 2 - x, doorW: dw, foundation: { width: w, dx, dy }, foot: (w + dx) / 2 + R(s * 0.16) };
         },
 
         // A-frame ski lodge: steep snowy roof down to the ground, a tall glass gable
@@ -677,7 +677,7 @@
                 lights.push([c[0] - x, c[1] - y, ww * 1.5, WARM]);
             }
             for (let xx = x0 - 3; xx < x1 + dx; xx += 3) { g.fillStyle = '#f4f8ff'; circle(g, xx, yb + 1 - (xx > x1 ? (xx - x1) * dy / dx : 0), 2); }
-            return { lights, door: xc - x, doorW: dw, foot: (w + dx) / 2 + 2 };
+            return { lights, door: xc - x, doorW: dw, foundation: { width: w, dx, dy }, foot: (w + dx) / 2 + 2 };
         },
 
         // marsh house on stilts: plank walls, thatched roof with a shaggy fringe, a deck,
@@ -771,7 +771,7 @@
             box(g, tx, yb - R(hw * 0.9), 1, R(hw * 0.9) + 1, '#6a4428');
             box(g, tx - 1, yb - R(hw * 0.9) - 2, 3, 3, '#8a5a34');
             box(g, tx, yb - R(hw * 0.9) - 4, 1, 2, '#ffb03a');
-            return { lights: [[cx0 + cw / 2 - x, cy0 + ch / 2 - y, s * 0.3, WARM], [tx - x, yb - R(hw * 0.9) - 4 - y, s * 0.22, '#ffb060']], foot: (w + dx) / 2 + R(s * 0.12) };
+            return { lights: [[cx0 + cw / 2 - x, cy0 + ch / 2 - y, s * 0.3, WARM], [tx - x, yb - R(hw * 0.9) - 4 - y, s * 0.22, '#ffb060']], foundation: { width: w, dx, dy }, foot: (w + dx) / 2 + R(s * 0.12) };
         },
 
         // ranger lookout tower: braced timber legs, a ladder, a glassed-in cabin with a

@@ -332,19 +332,31 @@
         const wh = (L.data && L.data.waterH) || 0;
         const lo = wh ? (kind === 'pier' ? wh + 2 : wh + 4) : 3;
         const hi = Math.max(lo + 2, pathTop(B));
-        const gy = R(lerp(lo, hi, d));
         const s = Math.max(4, size * B.VH * (0.72 + 0.28 * d));
         const W = Math.ceil(s * 3.2) + 16, H = Math.ceil(s * 2.2) + 16;
         const c = makeCanvas(W, H);
         const g = c.getContext('2d');
         const ox = R(W / 2), oy = H - 6;
         const meta = fn(g, ox, oy, s, rng(1000 + pi * 37 + i * 7), pal || {}, extra || {}) || null;
+        // Keep the far edge of the foundation on land, including along the coast.
+        const foundation = meta && meta.foundation;
+        const backClearance = foundation ? foundation.dy + 2 : 0;
+        const gy = R(lerp(Math.min(lo + backClearance, hi), hi, d));
         threshold(c);
-        // a soft shadow where the building meets the ground
         if (meta && meta.foot) {
             g.globalCompositeOperation = 'destination-over';
-            g.fillStyle = SHADOW[area] || 'rgba(20,30,20,0.3)';
-            SK.ellipse(g, ox + 2, oy + 1, meta.foot + 2, Math.max(2, s * 0.045));
+            const shade = SHADOW[area] || 'rgba(20,30,20,0.3)';
+            if (foundation) {
+                const { width, dx, dy } = foundation;
+                const left = R(ox - (width + dx) / 2), right = left + width;
+                const spread = Math.max(2, R(s * 0.04));
+                poly(g, [[left - 1, oy + spread], [right + 1, oy + spread],
+                    [right + dx + spread, oy - dy + 1], [right + dx, oy - dy - 1],
+                    [left + dx, oy - dy - 1], [left - 1, oy]], shade);
+            } else {
+                g.fillStyle = shade;
+                SK.ellipse(g, ox + 2, oy + 1, meta.foot + 2, Math.max(2, s * 0.045));
+            }
             g.globalCompositeOperation = 'source-over';
         }
         // match the area's light (rainy marsh, shady forest...)
@@ -533,7 +545,7 @@
         visible(S, (pc, sx, base, pl) => {
             const a = alphaOf(pc);
             if (a < 0.02) return;
-            out.push({ y: base, draw: g => {
+            out.push({ y: base, glow: pc.lights.length && SK.DayCycle ? (lg, k) => SK.DayCycle.pieceLights(lg, pc.lights, R(sx), base, k * a) : null, draw: g => {
                 if (a < 1) g.globalAlpha = a;
                 g.drawImage(pc.c, R(sx - pc.ox), R(base - pc.oy));
                 if (pc.anim) pc.anim(g, R(sx), base, pc.s, S, pc);

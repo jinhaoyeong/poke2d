@@ -1718,6 +1718,7 @@ main {
 .objective-bar:empty { display: none; }
 
 .obj-title {
+    cursor: pointer;
     margin-bottom: 6px;
     font-size: 9px;
     color: var(--red-d);
@@ -2133,6 +2134,8 @@ main {
    Region map
    ===================================================================== */
 .map-window { width: min(860px, 96vw); }
+.map-viewport { display: contents; }
+#map-scale { display: none; }
 
 .map-body {
     padding: 14px 16px 6px;
@@ -2538,7 +2541,7 @@ main {
     /* the close button moves into the header so the map gets the height */
     .map-window .modal-header { padding: 8px 12px; }
     .map-window .modal-actions { display: none; }
-    .map-window .map-x { display: grid !important; }
+    .map-window .map-x { display: grid !important; width: 44px; height: 44px; }
 }
 .map-x { display: none !important; place-items: center; width: 32px; height: 32px; font-size: 12px; border: 2px solid #000; border-radius: 6px; }
 .map-window .modal-header h3 { flex: 1; }
@@ -2662,6 +2665,7 @@ body.chat-off .ai-chat-section { display: none; }
 .side-tabs { display: none; }
 
 @media (max-width: 600px), (orientation: landscape) and (max-height: 520px) {
+    #game-canvas { --world-scale: 0.85; }
     html, body { overscroll-behavior: none; }
     body { padding: 0 !important; }
     button, .dialogue-box, .visual-section {
@@ -2718,7 +2722,7 @@ body.chat-off .ai-chat-section { display: none; }
         align-items: center;
         justify-content: center;
         gap: 6px;
-        min-height: 32px;
+        min-height: 44px;
         padding: 6px 8px 4px;
         font-size: 8px;
         letter-spacing: 0.5px;
@@ -3329,6 +3333,105 @@ body.can-roam .walk-pad .walk-dpad { pointer-events: auto; }
 @keyframes walk-use-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (max-width: 600px), (orientation: landscape) and (max-height: 520px) {
     .walk-pad { bottom: 8px; padding: 0 8px; }
-    .walk-dpad { width: 72px; height: 72px; }
-    .walk-pad .walk-use { font-size: 7px; padding: 9px 10px; max-width: calc(100% - 92px); }
+    .walk-dpad { width: clamp(108px, 31dvh, 138px); height: auto; aspect-ratio: 1; }
+    .walk-pad .walk-use { min-height: 44px; font-size: 8px; padding: 8px; max-width: calc(100% - 148px); }
+    .walk-pad .walk-key { display: none; }
+    .map-node::before {
+        content: '';
+        position: absolute;
+        inset: -22px auto auto -22px;
+        width: 44px;
+        height: 44px;
+    }
+    .game-container.active .story-section { overflow-y: auto; overscroll-behavior: contain; }
+    .game-container.active .story-display { flex: 1 0 auto; overflow: visible; }
+    .game-container.active .objective-bar { flex: none; padding-block: 0; }
+    .objective-bar summary { min-height: 44px; margin: 0; padding-block: 13px; }
+    .objective-bar[open] ul { padding-bottom: 8px; }
+    .game-container.active .battle-controls { max-height: 38dvh; overflow-y: auto; overscroll-behavior: contain; }
+}
+
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 740px) {
+    .game-container.active .game-controls[data-mode="explore"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .game-container.active .game-controls[data-mode="explore"] .control-pad { display: contents; }
+    .game-container.active .game-controls[data-mode="explore"] .big-btn { grid-column: span 2; }
+    .game-container.active .game-controls[data-mode="explore"] .start-btn { width: auto; }
+}
+
+@media (max-width: 600px), (orientation: landscape) and (max-height: 520px) and (max-width: 740px) {
+    .game-container.active .battle-controls[data-view="main"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) and (orientation: landscape) and (max-height: 520px) {
+    .game-container.active .battle-controls[data-view="main"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .side-tabs { padding-inline: 0; grid-template-columns: auto minmax(0, 1fr); }
+    .side-tabs button { gap: 4px; padding-inline: 4px; }
+}
+
+@media (max-width: 600px) and (orientation: portrait) {
+    .game-container.active {
+        padding-inline: calc(3px + env(safe-area-inset-left)) calc(3px + env(safe-area-inset-right));
+    }
+    .game-container.active main { padding: 4px; gap: 5px; }
+    .game-container.active .visual-section {
+        flex-shrink: 1;
+        min-height: 0;
+        height: min(48dvh, 110vw);
+        max-height: none;
+        aspect-ratio: auto;
+    }
+    .game-container.active .side-column { min-height: min(166px, 28dvh); }
+    .game-container.active .walk-pad { display: none; }
+
+    /* Direction pad on the left, primary action and shortcuts under the other thumb. */
+    .game-container.active .game-controls[data-mode="explore"] {
+        --pad-size: clamp(120px, 35vw, 152px);
+        grid-template-columns: var(--pad-size) repeat(3, minmax(0, 1fr));
+        grid-template-rows: repeat(2, minmax(44px, 1fr));
+    }
+    .game-container.active .game-controls[data-mode="explore"]:has(.walk-use:not([hidden])) {
+        grid-template-rows: repeat(3, minmax(44px, auto));
+    }
+    .game-container.active .game-controls[data-mode="explore"] :is(.walk-pad, .control-pad) { display: contents; }
+    .game-container.active .game-controls[data-mode="explore"] .walk-dpad {
+        grid-area: 1 / 1 / -1 / 2;
+        align-self: end;
+        width: var(--pad-size);
+        border: 2px solid var(--ink);
+        border-radius: 50%;
+        padding: 5px;
+        background: #555665;
+        box-shadow: inset 0 3px 5px #32323d, 0 2px 0 #fff9;
+    }
+    body:not(.can-roam) .game-controls .walk-dpad { opacity: 0.4; pointer-events: none; }
+    .game-container.active .game-controls[data-mode="explore"] .big-btn { grid-column: 2 / span 2; }
+    .game-container.active .game-controls[data-mode="explore"] .start-btn { grid-area: 2 / 4; width: auto; }
+    .game-container.active .game-controls[data-mode="explore"] button { min-height: 44px; }
+    .game-controls .walk-pad .walk-use {
+        grid-area: 3 / 2 / 4 / -1;
+        max-width: none;
+        margin: 0;
+        white-space: normal;
+        background: #fff2bc;
+    }
+    .modal-window.map-window { max-height: calc(100dvh - env(safe-area-inset-top) - 4px); }
+    .map-body { padding: 6px; overscroll-behavior: contain; }
+    .map-viewport {
+        display: block;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        border: 3px solid var(--ink);
+        border-radius: 8px;
+    }
+    .map-stage { border: none; border-radius: 0; box-shadow: none; }
+    .map-viewport.detailed .map-stage { width: 150%; }
+    .map-node .node-plate { width: 28px; height: 28px; }
+    .map-node.locked .node-plate { width: 24px; height: 24px; }
+    .node-label { font-size: 8px; top: 19px; }
+    .map-node.locked.selected .node-label { top: 15px; }
+    #map-scale { display: inline-flex; }
+}
+
+@media (max-width: 600px) and (orientation: portrait) and (max-height: 670px) {
+    .game-container.active .device-header { display: none; }
+    .game-container.active .visual-section { height: 44dvh; }
 }

@@ -347,12 +347,13 @@
             box(g, x - 1, y - h * 0.5, 2, 3, '#ffd86a');
             box(g, x - 1, y - h * 0.25, 2, 3, '#ffd86a');
         },
-        village(g, x, y, s, r, p) {
+        village(g, x, y, s, r, p, groundY = () => y) {
             const pal = { wall: '#2c365c', wallDark: '#222a4a', roof: '#3e2846', roofDark: '#2c1c34', chimney: '#222a4a', door: '#141a30', window: '#ffd86a' };
             let xx = x - s * 0.9;
             for (let i = 0; i < 3; i++) {
                 const w = s * (0.5 + r() * 0.25);
-                LM.house(g, xx + w / 2, y + R(r() * 2), w, r, pal);
+                const center = xx + w / 2;
+                LM.house(g, center, groundY(center, w) + R(r() * 2), w, r, pal);
                 xx += w + 3;
             }
         },
@@ -412,10 +413,18 @@
                 }
                 if (x == null) x = Math.floor(it.at[0] * B.LW);
             } else x = Math.floor((it.x || 0) * B.LW);
-            const y = R(layer.top(x)) + (it.sink != null ? it.sink : 2);
+            // The downhill corner can be lower than the middle of the hilltop.
+            const groundY = (center, width) => {
+                let surface = layer.top(center);
+                for (let px = Math.floor(center - width / 2); px <= Math.ceil(center + width / 2); px++) {
+                    surface = Math.max(surface, layer.top(wrap(px, B.LW)));
+                }
+                return R(surface) + (it.sink != null ? it.sink : 2);
+            };
+            const y = groundY(x, it.baseWidth || 0);
             const one = makeCanvas(layer.c.width, layer.c.height);
             const og = one.getContext('2d');
-            for (const xx of [x, x - B.LW, x + B.LW]) LM[it.kind](og, xx, y, it.s, rng((seed || 1) * 131 + i), it.pal || {});
+            for (const xx of [x, x - B.LW, x + B.LW]) LM[it.kind](og, xx, y, it.s, rng((seed || 1) * 131 + i), it.pal || {}, groundY);
             threshold(one);
             if (it.tint) {
                 og.globalCompositeOperation = 'source-atop';
@@ -433,6 +442,7 @@
     // A layer item that draws moving parts that belong to a scrolling layer
     function animLayer(anims, p) {
         return {
+            p,
             fn: (g, S) => {
                 const LW = S.B.LW;
                 for (const a of anims) {
@@ -549,8 +559,8 @@
             const hill = ridges(L)[1];
             if (hill) {
                 const anims = onRidge(B, hill, [
-                    { kind: 'house', at: [0.05, 0.3], s: v * 0.07, tint: ['#bfe3f5', 0.18] },
-                    { kind: 'windmill', at: [0.55, 0.8], s: v * 0.1, tint: ['#bfe3f5', 0.18], anim: windmillBlades }
+                    { kind: 'house', at: [0.05, 0.3], s: v * 0.07, baseWidth: v * 0.07, tint: ['#bfe3f5', 0.18] },
+                    { kind: 'windmill', at: [0.55, 0.8], s: v * 0.1, baseWidth: v * 0.04, tint: ['#bfe3f5', 0.18], anim: windmillBlades }
                 ], 3);
                 L.back.splice(L.back.indexOf(hill) + 1, 0, animLayer(anims, hill.p));
             }

@@ -373,7 +373,13 @@ const Roam = (() => {
     // ------------------------------------------------------------- the on-screen controls
     // An 8-way pad: press anywhere on it and slide; the direction from its centre is where
     // you walk (straight or diagonal).
-    let pad, dpad, useBtn;
+    let pad, dpad, useBtn, pointerId = null;
+    function releasePad(e) {
+        if (e && e.pointerId !== pointerId) return;
+        pointerId = null;
+        padDir.x = padDir.y = 0;
+        showPad();
+    }
     // the pad's arms: [name, highlight rect, arrow]
     const ARMS = [
         ['up', 'M33.5 5.5H62.5V32H33.5Z', 'M48 12L56 22H40Z'],
@@ -391,10 +397,14 @@ const Roam = (() => {
             + ARMS.map(([a, box, tri]) => `<g class="walk-arm walk-${a}"><path class="walk-lit" d="${box}"/><path class="walk-tri" d="${tri}"/></g>`).join('')
             + '<circle class="walk-hub" cx="48" cy="48" r="7"/></svg></div>'
             + '<button type="button" class="walk-use" hidden></button>';
-        host.appendChild(pad);
         dpad = pad.querySelector('.walk-dpad');
         useBtn = pad.querySelector('.walk-use');
-        let pid = null;
+        const placePad = () => {
+            releasePad();
+            (portraitPhone.matches ? elements.controlPad.parentElement : host).prepend(pad);
+        };
+        placePad();
+        portraitPhone.addEventListener('change', placePad);
         const aim = e => {
             const r = dpad.getBoundingClientRect();
             const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
@@ -407,18 +417,15 @@ const Roam = (() => {
             }
             showPad();
         };
-        const release = e => {
-            if (e && e.pointerId !== pid) return;
-            pid = null; padDir.x = padDir.y = 0; showPad();
-        };
         dpad.addEventListener('pointerdown', e => {
             e.preventDefault(); e.stopPropagation();
-            pid = e.pointerId;
-            if (dpad.setPointerCapture) try { dpad.setPointerCapture(pid); } catch (_) { /* fine */ }
+            if (!canRoam() || pointerId !== null) return;
+            pointerId = e.pointerId;
+            if (dpad.setPointerCapture) try { dpad.setPointerCapture(pointerId); } catch (_) { /* fine */ }
             aim(e);
         });
-        dpad.addEventListener('pointermove', e => { if (e.pointerId === pid) { e.preventDefault(); aim(e); } });
-        for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) dpad.addEventListener(ev, release);
+        dpad.addEventListener('pointermove', e => { if (e.pointerId === pointerId) { e.preventDefault(); aim(e); } });
+        for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) dpad.addEventListener(ev, releasePad);
         dpad.addEventListener('click', e => e.stopPropagation());
         dpad.addEventListener('contextmenu', e => e.preventDefault());
         useBtn.addEventListener('click', e => { e.stopPropagation(); useStop(); });
@@ -438,11 +445,9 @@ const Roam = (() => {
     function setStop(s) {
         stop = s;
         const text = s ? label(s) : '';
-        if (!useBtn) return;
-        if (text !== stopLabel) {
-            stopLabel = text;
-            useBtn.innerHTML = text ? `${isPhone() ? '' : '<span class="walk-key" aria-hidden="true">E</span>'}${escapeHtml(text)}` : '';
-        }
+        if (!useBtn || text === stopLabel) return;
+        stopLabel = text;
+        useBtn.innerHTML = text ? `<span class="walk-key" aria-hidden="true">E</span>${escapeHtml(text)}` : '';
         useBtn.hidden = !text;
     }
 
@@ -467,13 +472,14 @@ const Roam = (() => {
         if (k) held[k] = false;
     });
     // let go of everything if the window loses focus mid-step
-    window.addEventListener('blur', () => { held.left = held.right = held.up = held.down = false; });
+    window.addEventListener('blur', () => { held.left = held.right = held.up = held.down = false; releasePad(); });
 
     // ------------------------------------------------------------- every frame
     function tick() {
         requestAnimationFrame(tick);
         if (!pad) build();
         const ok = canRoam();
+        if (!ok && pointerId !== null) releasePad();
         document.body.classList.toggle('can-roam', ok);
         const kx = (held.right ? 1 : 0) - (held.left ? 1 : 0), ky = (held.down ? 1 : 0) - (held.up ? 1 : 0);
         const dx = ok ? Math.sign(kx + padDir.x) : 0, dy = ok ? Math.sign(ky + padDir.y) : 0;

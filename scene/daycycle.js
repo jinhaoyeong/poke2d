@@ -161,6 +161,17 @@
         g.fillStyle = gr;
         g.fillRect(x - r, y - r, r * 2, r * 2);
     }
+    // One piece's window and lamp glows, onto the renderer's glow layer (which keeps them
+    // bright after the night grading and lets nearer roofs and trees cover them).
+    DC.pieceLights = function (g, lights, x, y, k) {
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        for (const l of lights) {
+            glowAt(g, x + l.dx, y + l.dy, l.r, l.color, 0.42 * k);
+            glowAt(g, x + l.dx, y + l.dy, Math.max(2, l.r * 0.25), '#ffffff', 0.3 * k);
+        }
+        g.restore();
+    };
     const FIREFLY_AREAS = ['meadow', 'forest', 'marsh', 'night'];
     DC.after = function (g, S) {
         if (!S.L) return;
@@ -168,10 +179,6 @@
         if (k < 0.02) return;
         g.save();
         g.globalCompositeOperation = 'lighter';
-        if (SK.Journey) for (const l of SK.Journey.glows(S)) {
-            glowAt(g, l.x, l.y, l.r, l.color, 0.42 * k * l.a);
-            glowAt(g, l.x, l.y, Math.max(2, l.r * 0.25), '#ffffff', 0.3 * k * l.a);
-        }
         const n = DC.nightK(S);
         if (n > 0.3 && S.mode === 'explore' && !NO_CYCLE.includes(S.biomeId)) {
             // your own little circle of light on the path

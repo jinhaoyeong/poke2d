@@ -107,7 +107,7 @@
             </div>
 
             <!-- Controls -->
-            <div class="game-controls">
+            <div class="game-controls" data-mode="explore">
                 <div class="control-pad">
                     <button id="main-action-btn" class="action-btn big-btn" onclick="enhancedExploreArea()">
                         <span class="ico" data-icon="explore"></span><span class="lbl">EXPLORE AREA</span>
@@ -136,7 +136,10 @@
                 <!-- Adventure log -->
                 <section class="panel story-section">
                     <h3 class="panel-title"><span class="ico" data-icon="journal"></span>ADVENTURE LOG<span class="live-dot" aria-hidden="true"></span></h3>
-                    <div id="objective-bar" class="objective-bar"></div>
+                    <details id="objective-bar" class="objective-bar" open>
+                        <summary class="obj-title"></summary>
+                        <ul></ul>
+                    </details>
                     <div id="story-text" class="story-display" aria-live="polite">
                         </div>
                     <div class="ai-indicator" id="ai-thinking" style="display: none;">⚡ AI PROFESSOR IS THINKING...</div>
@@ -227,9 +230,11 @@
     <div id="map-modal" class="modal-window map-window" style="display: none;" role="dialog" aria-label="Region map">
         <div class="modal-header"><h3><span class="hico" data-icon="map"></span>PRISM REGION</h3><span class="money-chip" id="map-progress"></span><button class="close-btn map-x" onclick="closeMap()" aria-label="Close map">✕</button></div>
         <div class="map-body">
-            <div class="map-stage">
-                <canvas id="map-canvas" width="320" height="200"></canvas>
-                <div id="map-nodes" class="map-nodes"></div>
+            <div id="map-viewport" class="map-viewport">
+                <div class="map-stage">
+                    <canvas id="map-canvas" width="320" height="200"></canvas>
+                    <div id="map-nodes" class="map-nodes"></div>
+                </div>
             </div>
             <div class="map-legend" aria-hidden="true">
                     <span><i class="lg-you"></i>You</span>
@@ -243,7 +248,10 @@
                 </div>
             <div id="map-info" class="map-info"></div>
         </div>
-        <div class="modal-actions"><button onclick="closeMap()">CLOSE</button></div>
+        <div class="modal-actions">
+            <button id="map-scale" aria-controls="map-viewport" onclick="setMapDetail()">SHOW FULL MAP</button>
+            <button onclick="closeMap()">CLOSE</button>
+        </div>
     </div>
 
     <div id="info-modal" class="modal-window" style="display: none;" role="dialog">
